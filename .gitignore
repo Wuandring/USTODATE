@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+release/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+vendor/fit-hcmus-mcp/node_modules/
+vendor/fit-hcmus-mcp/dist/
+extension/dist/
+playwright-report/
+test-results/
+.superpowers/

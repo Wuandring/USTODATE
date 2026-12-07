@@ -1,0 +1,125 @@
+import { CAMPUS_KEYWORDS } from '../../shared/hcmus-constants';
+import type { CampusCode } from '../../shared/types';
+import { stripVietnameseAccents } from '../storage/VietnameseSearchNormalizer';
+
+export function detectHcmusCampus(
+  text: string,
+  locationHint?: string,
+): { campus: CampusCode; locationText?: string } {
+  const combined = `${locationHint ?? ''} ${text}`;
+  const normalized = stripVietnameseAccents(combined);
+
+  const hasCs1 = CAMPUS_KEYWORDS.CS1.some((kw) => normalized.includes(kw));
+  const hasCs2 = CAMPUS_KEYWORDS.CS2.some((kw) => normalized.includes(kw));
+  const hasOnline = CAMPUS_KEYWORDS.ONLINE.some((kw) => normalized.includes(kw));
+
+  if (hasCs2 && !hasCs1) {
+    return {
+      campus: 'CS2',
+      locationText: locationHint ?? extractLocationSnippet(combined, 'CS2'),
+    };
+  }
+  if (hasCs1 && !hasCs2) {
+    return {
+      campus: 'CS1',
+      locationText: locationHint ?? extractLocationSnippet(combined, 'CS1'),
+    };
+  }
+  if (hasOnline && !hasCs1 && !hasCs2) {
+    return {
+      campus: 'ONLINE',
+      locationText: locationHint ?? 'Trực tuyến (Online)',
+    };
+  }
+  // If both CS1 and CS2 appear, prioritize whichever appears in locationHint or earlier in text
+  if (hasCs1 && hasCs2) {
+    if (locationHint) {
+      const hintNorm = stripVietnameseAccents(locationHint);
+      if (CAMPUS_KEYWORDS.CS1.some((kw) => hintNorm.includes(kw))) {
+        return { campus: 'CS1', locationText: locationHint };
+      }
+      if (CAMPUS_KEYWORDS.CS2.some((kw) => hintNorm.includes(kw))) {
+        return { campus: 'CS2', locationText: locationHint };
+      }
+    }
+    return { campus: 'CS2', locationText: locationHint ?? 'CS1 / CS2 (xem chi tiết)' };
+  }
+
+  // Room-code heuristics for HCMUS: E101/F203/G102 -> CS2; I301/C21/B11 -> CS1
+  if (/\b(?:p\.|phòng|phong)\s*[efg]\d{2,3}/i.test(combined)) {
+    return { campus: 'CS2', locationText: locationHint ?? extractRoomCode(combined) };
+  }
+  if (/\b(?:p\.|phòng|phong)\s*[ibc]\d{2,3}/i.test(combined)) {
+    return { campus: 'CS1', locationText: locationHint ?? extractRoomCode(combined) };
+  }
+
+  return { campus: 'UNKNOWN', locationText: locationHint };
+}
+
+function extractRoomCode(text: string): string | undefined {
+  const m = text.match(/(?:phòng|p\.)\s*[a-z0-9.-]+/i);
+  return m ? m[0].trim() : undefined;
+}
+
+function extractLocationSnippet(text: string, fallback: string): string {
+  const match = text.match(
+    /(?:địa điểm|tại|phòng|hội trường|cơ sở)\s*[:\-]?\s*([^\n.;]{4,60})/i,
+  );
+  if (match) return match[1].trim();
+  return fallback === 'CS1' ? 'CS1 (227 Nguyễn Văn Cừ, Q.5)' : 'CS2 (Linh Trung, Thủ Đức)';
+}
+
+export function extractRegistrationUrl(text: string): string | undefined {
+  const urls = text.match(/https?:\/\/[^\s<>"')\]]+/gi) ?? [];
+  const priorityPatterns = [
+    'forms.gle',
+    'docs.google.com/forms',
+    'forms.office.com',
+    'hcmus.drl.vn',
+    'bit.ly',
+    'tinyurl.com',
+    'register',
+    'dangky',
+    'dang-ky',
+  ];
+  for (const pat of priorityPatterns) {
+    const found = urls.find((u) => u.toLowerCase().includes(pat));
+    if (found) return found.replace(/[.,;!?]+$/, '');
+  }
+  return undefined;
+}
+
+export function extractVietnameseDateIso(
+  text: string,
+  referenceDate = new Date(),
+): string | undefined {
+  // Match dd/mm/yyyy or dd-mm-yyyy with optional time HH:mm or HHhMM
+  const fullMatch = text.match(
+    /(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})(?:\s*(?:lúc|từ|,|-)?\s*(\d{1,2})[:h](\d{2}))?/i,
+  );
+  if (fullMatch) {
+    const day = Number(fullMatch[1]);
+    const month = Number(fullMatch[2]);
+    const year = Number(fullMatch[3]);
+    const hour = fullMatch[4] ? Number(fullMatch[4]) : 8;
+    const min = fullMatch[5] ? Number(fullMatch[5]) : 0;
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
+    }
+  }
+
+  // Match dd/mm without year
+  const shortMatch = text.match(
+    /(?:ngày|hạn|hạn chót|tới|đến|vào)?\s*(\d{1,2})\/(\d{1,2})(?!\d)/i,
+  );
+  if (shortMatch) {
+    const day = Number(shortMatch[1]);
+    const month = Number(shortMatch[2]);
+    const year = referenceDate.getFullYear();
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T08:30:00+07:00`;
+    }
+  }
+
+  return undefined;
+}
