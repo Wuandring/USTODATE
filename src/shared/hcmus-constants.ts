@@ -80,8 +80,10 @@ export const SMART_SEARCH_SYNONYMS: Record<string, string[]> = {
   dt: ['lich thi', 'diem thi', 'phong thi', 'cuoi ky', 'giua ky'],
   thi: ['lich thi', 'phong thi', 'cuoi ky', 'giua ky'],
   dl: ['deadline', 'han nop', 'bai tap', 'do an', 'lab'],
+  hp: ['hoc phi', 'dong hoc phi', 'dkhp', 'dang ky hoc phan'],
+  hocphi: ['hoc phi', 'dong hoc phi', 'gia han hoc phi'],
   nghi: ['nghi hoc', 'tam ngung', 'bao nghi', 'hoc bu'],
-  bu: ['hoc bu', 'doi lich', 'doi phong'],
+  bu: ['hoc bu', 'doi lich', 'doi phong', 'chuyen phong'],
   dk: ['dang ky', 'form', 'bieu mau'],
 };
 
@@ -93,6 +95,7 @@ export const CATEGORY_LABELS_VI: Record<ItemCategory, string> = {
   LICH_HOC: 'Lịch học',
   GIANG_VIEN: 'Giảng viên',
   HOC_VU: 'Học vụ',
+  HOC_PHI: 'Học phí & ĐKHP',
   OTHER: 'Khác',
 };
 

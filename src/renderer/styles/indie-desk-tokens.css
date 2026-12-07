@@ -9,6 +9,7 @@
   --paper-soft: #f5f2e9;
   --paper-hover: #efeade;
   --line-subtle: #ded8c8;
+  --border-panel: #243238;
   --sticky-butter: #fff3b8;
   --sticky-peach: #ffe6d5;
   --sticky-mint: #e1f4e8;
@@ -18,6 +19,12 @@
   --ink-outline: #243238;
   --ink-muted: #5b6d75;
   --shadow-desk: #cbbfa9;
+  --hl-selected-border: #d97706;
+  --hl-selected-bg: #fff5cc;
+  --hl-today-bg: #dff5e8;
+  --hl-today-badge-bg: #1f6845;
+  --hl-today-badge-fg: #ffffff;
+  --hl-urgent-bg: #fff0e6;
   --cs1-bg: #e4f2fc;
   --cs1-fg: #185c87;
   --cs2-bg: #e1f4e8;
@@ -31,35 +38,42 @@
 }
 
 [data-theme='NIGHT_LAMP'] {
-  --desk-birch: #261e19;
-  --desk-sunbeam: #332720;
-  --desk-mat: #1f2b2d;
-  --paper-cream: #273336;
-  --paper-soft: #202a2d;
-  --paper-hover: #2d3c40;
-  --line-subtle: #3d4d52;
-  --sticky-butter: #453c1d;
-  --sticky-peach: #472e24;
-  --sticky-mint: #1f3c2f;
-  --sticky-sky: #1c3545;
-  --sticky-lavender: #31284a;
-  --sticky-berry: #482431;
-  --ink-outline: #efe6cf;
-  --ink-muted: #aebbb8;
-  --shadow-desk: #14100d;
-  --cs1-bg: #1e3b4e;
-  --cs1-fg: #9fd7fa;
-  --cs2-bg: #1c4030;
-  --cs2-fg: #9de2be;
-  --online-bg: #322854;
-  --online-fg: #c9bcff;
-  --conflict-bg: #4d2226;
+  --desk-birch: #151821;
+  --desk-sunbeam: #1c202c;
+  --desk-mat: #1a1f2b;
+  --paper-cream: #222836;
+  --paper-soft: #2a3142;
+  --paper-hover: #323b4f;
+  --line-subtle: #363f54;
+  --border-panel: #3e4860;
+  --sticky-butter: #3d351e;
+  --sticky-peach: #422b23;
+  --sticky-mint: #1d372f;
+  --sticky-sky: #1d3144;
+  --sticky-lavender: #2d2846;
+  --sticky-berry: #422334;
+  --ink-outline: #e6eaf2;
+  --ink-muted: #9aa5be;
+  --shadow-desk: #0d0f15;
+  --hl-selected-border: #e5a93c;
+  --hl-selected-bg: #363022;
+  --hl-today-bg: #1d3630;
+  --hl-today-badge-bg: #3fb984;
+  --hl-today-badge-fg: #0f1715;
+  --hl-urgent-bg: #3a2727;
+  --cs1-bg: #1f354a;
+  --cs1-fg: #8bcaf5;
+  --cs2-bg: #1d3b31;
+  --cs2-fg: #8ce0b8;
+  --online-bg: #2e284c;
+  --online-fg: #c2b6ff;
+  --conflict-bg: #462127;
   --conflict-fg: #ffb3b8;
   --conflict-border: #e05a63;
   --lamp-glow: radial-gradient(
-    circle at 88% 6%,
-    rgba(255, 206, 118, 0.22) 0%,
-    rgba(255, 185, 80, 0.06) 40%,
+    circle at 86% 4%,
+    rgba(229, 169, 60, 0.14) 0%,
+    rgba(120, 145, 220, 0.06) 40%,
     transparent 65%
   );
 }
@@ -96,14 +110,14 @@ body {
 /* Primary Pixel-Indie Frame (outer panels only) */
 .px-panel {
   background-color: var(--paper-cream);
-  border: 2px solid var(--ink-outline);
+  border: 2px solid var(--border-panel);
   border-radius: 6px;
   box-shadow: 3px 3px 0 var(--shadow-desk);
 }
 
 .px-desk-surface {
   background-color: var(--desk-mat);
-  border: 2px solid var(--ink-outline);
+  border: 2px solid var(--border-panel);
   border-radius: 6px;
   box-shadow: 4px 4px 0 var(--shadow-desk);
 }
@@ -112,7 +126,7 @@ body {
 .px-segment-group {
   display: inline-flex;
   align-items: center;
-  border: 2px solid var(--ink-outline);
+  border: 1.5px solid var(--border-panel);
   border-radius: 5px;
   overflow: hidden;
   background-color: var(--paper-soft);
@@ -153,7 +167,7 @@ body {
   padding: 6px 12px;
   font-size: 13px;
   font-weight: 600;
-  border: 2px solid var(--ink-outline);
+  border: 1.5px solid var(--border-panel);
   border-radius: 5px;
   background-color: var(--paper-soft);
   color: var(--ink-outline);
@@ -180,7 +194,7 @@ body {
   background-color: var(--sticky-butter);
 }
 
-/* Calm Calendar Tile */
+/* Calendar Tile */
 .px-day-cell {
   border: 1px solid var(--line-subtle);
   border-radius: 4px;
@@ -195,18 +209,18 @@ body {
 }
 
 .px-day-cell.is-today {
-  background-color: var(--sticky-mint);
-  border: 1.5px solid var(--ink-outline);
+  background-color: var(--hl-today-bg);
+  border: 1.5px solid var(--hl-today-badge-bg);
 }
 
 .px-day-cell.is-selected {
-  background-color: var(--sticky-butter);
-  border: 2px solid var(--ink-outline);
+  background-color: var(--hl-selected-bg);
+  border: 2.5px solid var(--hl-selected-border);
   box-shadow: 2px 2px 0 var(--shadow-desk);
 }
 
 .px-input {
-  border: 1.5px solid var(--ink-outline);
+  border: 1.5px solid var(--border-panel);
   border-radius: 4px;
   padding: 7px 10px;
   font-size: 13.5px;
@@ -216,7 +230,7 @@ body {
 }
 
 .px-input:focus {
-  outline: 2px solid var(--ink-outline);
+  outline: 2px solid var(--hl-selected-border);
   outline-offset: 1px;
 }
 

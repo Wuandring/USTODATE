@@ -128,6 +128,22 @@ export const App: React.FC = () => {
     );
   }, [cells, selectedDate]);
 
+  // Urgent reminders: upcoming Học phí / ĐKHP (<= 14 days) or <48h deadlines
+  const urgentAlerts = useMemo(() => {
+    const nowMs = Date.now();
+    return feedItems
+      .filter((it) => {
+        if (it.isRead) return false;
+        const target = it.deadlineAt ?? it.eventStartAt;
+        if (!target) return false;
+        const diffHours = (new Date(target).getTime() - nowMs) / 3_600_000;
+        if (diffHours < -6) return false;
+        if (it.category === 'HOC_PHI' && diffHours <= 14 * 24) return true;
+        return diffHours <= 48;
+      })
+      .slice(0, 2);
+  }, [feedItems]);
+
   const jumpToDate = (dateStr: string) => {
     const [y, m] = dateStr.split('-').map(Number);
     if (y && m) {
@@ -171,10 +187,9 @@ export const App: React.FC = () => {
       onDragLeave={() => setIsDraggingFile(false)}
       onDrop={(e) => void handleDrop(e)}
     >
-      <div className="max-w-[1340px] mx-auto flex flex-col gap-3.5">
+      <div className="max-w-[1340px] mx-auto flex flex-col gap-3">
         {/* Single Unified Top Bar */}
         <header className="px-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-          {/* Brand + Segmented Navigation */}
           <div className="flex flex-wrap items-center gap-3.5">
             <div className="flex items-center gap-2">
               <PixelDeskLogo size={26} />
@@ -204,11 +219,10 @@ export const App: React.FC = () => {
             </nav>
           </div>
 
-          {/* Inline Search Trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex-1 min-w-[220px] max-w-sm px-3 py-1.5 flex items-center justify-between gap-2 text-[13px] rounded-[5px] border-[1.5px] border-[var(--ink-outline)] bg-[var(--paper-soft)] text-[var(--ink-muted)] hover:bg-[var(--paper-hover)] cursor-pointer transition-colors"
+            className="flex-1 min-w-[220px] max-w-sm px-3 py-1.5 flex items-center justify-between gap-2 text-[13px] rounded-[5px] border-[1.5px] border-[var(--border-panel)] bg-[var(--paper-soft)] text-[var(--ink-muted)] hover:bg-[var(--paper-hover)] cursor-pointer transition-colors"
           >
             <span className="inline-flex items-center gap-2 truncate">
               <PixelSearchIcon size={14} />
@@ -219,7 +233,6 @@ export const App: React.FC = () => {
             </kbd>
           </button>
 
-          {/* Grouped Utility Controls + Pixel Lamp */}
           <div className="flex items-center gap-2">
             <div className="px-segment-group">
               <button
@@ -253,6 +266,79 @@ export const App: React.FC = () => {
             />
           </div>
         </header>
+
+        {/* Clear Demo Banner + Urgent Tuition / <48h Deadline Strip */}
+        {(settings?.useDemoData || urgentAlerts.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
+            {urgentAlerts.length > 0 ? (
+              <div
+                className="flex-1 min-w-[280px] px-3 py-1.5 rounded-[4px] border border-[var(--conflict-border)] flex flex-wrap items-center justify-between gap-2"
+                style={{ backgroundColor: 'var(--hl-urgent-bg)' }}
+              >
+                <span className="font-semibold">
+                  Nhắc gấp: {urgentAlerts[0].title}
+                </span>
+                <div className="flex items-center gap-3 text-[12.5px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      jumpToDate(
+                        (
+                          urgentAlerts[0].deadlineAt ??
+                          urgentAlerts[0].eventStartAt ??
+                          urgentAlerts[0].publishedAt
+                        ).slice(0, 10),
+                      )
+                    }
+                    className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
+                  >
+                    Xem trên lịch
+                  </button>
+                  {urgentAlerts[0].registrationUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void bridge.openExternalUrl(urgentAlerts[0].registrationUrl!)
+                      }
+                      className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
+                    >
+                      Mở cổng / Form
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {settings?.useDemoData && (
+              <div
+                className="px-3 py-1.5 rounded-[4px] border border-[var(--line-subtle)] flex items-center gap-3 text-[12.5px]"
+                style={{ backgroundColor: 'var(--sticky-butter)' }}
+              >
+                <span>Đang hiển thị dữ liệu mẫu KHTN</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('SETTINGS')}
+                  className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
+                >
+                  Kết nối kênh thật
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const updated = await bridge.toggleDemoData(false);
+                    setSettings(updated);
+                    await refreshAll();
+                  }}
+                  className="font-medium underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-muted)] hover:text-[var(--ink-outline)]"
+                >
+                  Tắt mẫu
+                </button>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Dropzone / Toast Feedback Banner */}
         {(isDraggingFile || toastBanner) && (
@@ -309,6 +395,25 @@ export const App: React.FC = () => {
                   }}
                   onTogglePin={async (id) => {
                     await bridge.toggleItemPin(id);
+                    await refreshAll();
+                  }}
+                  onQuickOverrideClass={async (cls, date, type) => {
+                    await bridge.upsertScheduleOverride({
+                      courseCode: cls.courseCode,
+                      courseName: cls.courseName,
+                      targetDate: date,
+                      overrideType: type,
+                      newRoom: type === 'ONLINE_SWITCH' ? 'Online' : undefined,
+                      newCampus: type === 'ONLINE_SWITCH' ? 'ONLINE' : cls.campus,
+                      note:
+                        type === 'CANCELLED'
+                          ? 'Đánh dấu nghỉ buổi học này'
+                          : 'Chuyển sang học trực tuyến (Online)',
+                    });
+                    await refreshAll();
+                  }}
+                  onRemoveOverride={async (id) => {
+                    await bridge.deleteScheduleOverride(id);
                     await refreshAll();
                   }}
                 />
@@ -370,6 +475,9 @@ export const App: React.FC = () => {
                 setSyncStatus(st);
                 await refreshAll();
               }}
+              onOpenUrl={(url) => void bridge.openExternalUrl(url)}
+              onTestFitMoodle={() => bridge.testFitMoodleConnection()}
+              onRevealExtensionFolder={() => bridge.revealExtensionFolder()}
             />
           )}
         </main>

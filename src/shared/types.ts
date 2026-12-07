@@ -14,6 +14,7 @@ export type ItemCategory =
   | 'LICH_HOC'
   | 'GIANG_VIEN'
   | 'HOC_VU'
+  | 'HOC_PHI'
   | 'OTHER';
 
 export type CampusCode = 'CS1' | 'CS2' | 'ONLINE' | 'UNKNOWN';
@@ -25,7 +26,31 @@ export type StickerType =
   | 'DRL'
   | 'EXAM'
   | 'LECTURER'
+  | 'OVERRIDE'
+  | 'TUITION'
   | 'CONFLICT';
+
+export type ScheduleOverrideType =
+  | 'ROOM_CHANGE'
+  | 'CANCELLED'
+  | 'MAKEUP_CLASS'
+  | 'ONLINE_SWITCH';
+
+export interface ScheduleOverrideItem {
+  id: string;
+  courseCode: string;
+  courseName?: string;
+  targetDate: string; // YYYY-MM-DD
+  overrideType: ScheduleOverrideType;
+  newRoom?: string;
+  newCampus?: CampusCode;
+  startPeriod?: number;
+  endPeriod?: number;
+  startTime?: string;
+  endTime?: string;
+  note: string;
+  sourceItemId?: string;
+}
 
 export interface RawAttachment {
   fileName: string;
@@ -142,14 +167,26 @@ export interface TranscriptOverview {
   courses: CourseGradeItem[];
 }
 
+export interface CalendarClassInstance extends WeeklyClassSession {
+  override?: ScheduleOverrideItem;
+  isMakeup?: boolean;
+}
+
+export interface CalendarItemEntry {
+  item: UnifiedAcademicItem;
+  milestoneType: 'DEADLINE_MILESTONE' | 'EVENT_OCCURRENCE';
+}
+
 export interface CalendarDayCell {
   date: string; // YYYY-MM-DD
   dayOfMonth: number;
   inCurrentMonth: boolean;
   isToday: boolean;
   items: UnifiedAcademicItem[];
-  classes: WeeklyClassSession[];
+  itemEntries: CalendarItemEntry[];
+  classes: CalendarClassInstance[];
   exams: ExamScheduleItem[];
+  overrides: ScheduleOverrideItem[];
   campusesPresent: CampusCode[];
   hasCampusConflict: boolean;
   conflictDetail?: string;

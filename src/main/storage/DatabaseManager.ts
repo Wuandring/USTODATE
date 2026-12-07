@@ -122,6 +122,25 @@ export class DatabaseManager {
         key TEXT PRIMARY KEY,
         value_json TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS schedule_overrides (
+        id TEXT PRIMARY KEY,
+        course_code TEXT NOT NULL,
+        course_name TEXT,
+        target_date TEXT NOT NULL,
+        override_type TEXT NOT NULL,
+        new_room TEXT,
+        new_campus TEXT,
+        start_period INTEGER,
+        end_period INTEGER,
+        start_time TEXT,
+        end_time TEXT,
+        note TEXT NOT NULL,
+        source_item_id TEXT,
+        is_demo INTEGER NOT NULL DEFAULT 0
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_overrides_date ON schedule_overrides(target_date);
     `);
   }
 

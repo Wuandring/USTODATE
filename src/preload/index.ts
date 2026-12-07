@@ -31,6 +31,14 @@ const api: UstodateBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.INGEST_LOCAL_FILES, filePaths),
   openExternalUrl: (url) =>
     ipcRenderer.invoke(IPC_CHANNELS.OPEN_EXTERNAL_URL, url),
+  testFitMoodleConnection: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.TEST_FIT_MOODLE),
+  revealExtensionFolder: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.REVEAL_EXTENSION_FOLDER),
+  upsertScheduleOverride: (ovr) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPSERT_SCHEDULE_OVERRIDE, ovr),
+  deleteScheduleOverride: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELETE_SCHEDULE_OVERRIDE, id),
 
   onQuickSearchRequested: (cb) => {
     const listener = () => cb();

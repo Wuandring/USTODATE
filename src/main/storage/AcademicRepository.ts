@@ -6,12 +6,15 @@ import {
 } from '../../shared/hcmus-constants';
 import type {
   AppSettings,
+  CalendarClassInstance,
   CalendarDayCell,
+  CalendarItemEntry,
   CampusCode,
   ConnectorStatus,
   CourseGradeItem,
   ExamScheduleItem,
   ItemCategory,
+  ScheduleOverrideItem,
   SearchFilterOptions,
   SearchHit,
   StickerType,
@@ -19,6 +22,7 @@ import type {
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
+import { HCMUS_PERIOD_SCHEDULE } from '../../shared/hcmus-constants';
 import { calculateTranscriptOverview } from '../connectors/GpaCalculator';
 import type { DatabaseManager } from './DatabaseManager';
 import { DEFAULT_FILTER_RULE } from './FilterSpecification';
@@ -59,6 +63,8 @@ function mapCategoryToSticker(category: ItemCategory): StickerType {
       return 'CLASS';
     case 'GIANG_VIEN':
       return 'LECTURER';
+    case 'HOC_PHI':
+      return 'TUITION';
     default:
       return 'DEADLINE';
   }
@@ -531,6 +537,134 @@ export class AcademicRepository {
     return calculateTranscriptOverview(courses);
   }
 
+  // Schedule Overrides (Đổi phòng, Báo nghỉ, Học bù, Chuyển Online)
+  upsertScheduleOverride(
+    ovr: Omit<ScheduleOverrideItem, 'id'> & { id?: string; isDemo?: boolean },
+  ): ScheduleOverrideItem {
+    const id = ovr.id ?? `ovr-${ovr.courseCode}-${ovr.targetDate}-${ovr.overrideType}`;
+    this.dbManager.db
+      .prepare(
+        `INSERT INTO schedule_overrides (
+          id, course_code, course_name, target_date, override_type,
+          new_room, new_campus, start_period, end_period, start_time, end_time,
+          note, source_item_id, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          course_name = excluded.course_name,
+          override_type = excluded.override_type,
+          new_room = excluded.new_room,
+          new_campus = excluded.new_campus,
+          start_period = excluded.start_period,
+          end_period = excluded.end_period,
+          start_time = excluded.start_time,
+          end_time = excluded.end_time,
+          note = excluded.note,
+          source_item_id = excluded.source_item_id,
+          is_demo = excluded.is_demo`,
+      )
+      .run(
+        id,
+        ovr.courseCode.toUpperCase(),
+        ovr.courseName ?? null,
+        ovr.targetDate,
+        ovr.overrideType,
+        ovr.newRoom ?? null,
+        ovr.newCampus ?? null,
+        ovr.startPeriod ?? null,
+        ovr.endPeriod ?? null,
+        ovr.startTime ?? null,
+        ovr.endTime ?? null,
+        ovr.note,
+        ovr.sourceItemId ?? null,
+        ovr.isDemo ? 1 : 0,
+      );
+    return this.getScheduleOverrides().find((o) => o.id === id)!;
+  }
+
+  getScheduleOverrides(): ScheduleOverrideItem[] {
+    const rows = this.dbManager.db
+      .prepare('SELECT * FROM schedule_overrides ORDER BY target_date ASC')
+      .all();
+    return rows.map((r) => ({
+      id: String(r.id),
+      courseCode: String(r.course_code),
+      courseName: r.course_name ? String(r.course_name) : undefined,
+      targetDate: String(r.target_date),
+      overrideType: r.override_type as ScheduleOverrideItem['overrideType'],
+      newRoom: r.new_room ? String(r.new_room) : undefined,
+      newCampus: r.new_campus ? (r.new_campus as CampusCode) : undefined,
+      startPeriod:
+        r.start_period !== null && r.start_period !== undefined
+          ? Number(r.start_period)
+          : undefined,
+      endPeriod:
+        r.end_period !== null && r.end_period !== undefined
+          ? Number(r.end_period)
+          : undefined,
+      startTime: r.start_time ? String(r.start_time) : undefined,
+      endTime: r.end_time ? String(r.end_time) : undefined,
+      note: String(r.note),
+      sourceItemId: r.source_item_id ? String(r.source_item_id) : undefined,
+    }));
+  }
+
+  deleteScheduleOverride(id: string): void {
+    this.dbManager.db.prepare('DELETE FROM schedule_overrides WHERE id = ?').run(id);
+  }
+
+  private applyOverridesToDate(
+    dateKey: string,
+    baseClasses: WeeklyClassSession[],
+    allOverrides: ScheduleOverrideItem[],
+  ): {
+    classes: CalendarClassInstance[];
+    dayOverrides: ScheduleOverrideItem[];
+  } {
+    const dayOverrides = allOverrides.filter((o) => o.targetDate === dateKey);
+    const classes: CalendarClassInstance[] = baseClasses.map((cls) => {
+      const ovr = dayOverrides.find(
+        (o) =>
+          o.courseCode.toUpperCase() === cls.courseCode.toUpperCase() &&
+          o.overrideType !== 'MAKEUP_CLASS',
+      );
+      if (!ovr) return { ...cls };
+      return {
+        ...cls,
+        room: ovr.newRoom ?? cls.room,
+        campus:
+          ovr.overrideType === 'ONLINE_SWITCH'
+            ? 'ONLINE'
+            : ovr.newCampus && ovr.newCampus !== 'UNKNOWN'
+              ? ovr.newCampus
+              : cls.campus,
+        override: ovr,
+      };
+    });
+
+    for (const ovr of dayOverrides) {
+      if (ovr.overrideType !== 'MAKEUP_CLASS') continue;
+      const startP = ovr.startPeriod ?? 1;
+      const endP = ovr.endPeriod ?? startP + 2;
+      classes.push({
+        id: `makeup-${ovr.id}`,
+        courseCode: ovr.courseCode,
+        courseName: ovr.courseName ?? `Học bù ${ovr.courseCode}`,
+        dayOfWeek: 1,
+        startPeriod: startP,
+        endPeriod: endP,
+        startTime: ovr.startTime ?? HCMUS_PERIOD_SCHEDULE[startP]?.start ?? '07:30',
+        endTime: ovr.endTime ?? HCMUS_PERIOD_SCHEDULE[endP]?.end ?? '10:10',
+        room: ovr.newRoom ?? 'Đang cập nhật',
+        campus: ovr.newCampus ?? 'CS2',
+        semester: 'Học bù',
+        override: ovr,
+        isMakeup: true,
+      });
+    }
+
+    return { classes, dayOverrides };
+  }
+
   // Monthly Locket Calendar Builder
   getMonthCalendar(year: number, month1Based: number): CalendarDayCell[] {
     const firstDay = new Date(year, month1Based - 1, 1);
@@ -543,16 +677,35 @@ export class AcademicRepository {
     const allItems = this.getFeedItems({ limit: 500 });
     const allClasses = this.getWeeklyClasses();
     const allExams = this.getExamSchedules();
+    const allOverrides = this.getScheduleOverrides();
     const todayKey = getTodayLocalKey();
 
-    const itemsByDate = new Map<string, UnifiedAcademicItem[]>();
+    const entriesByDate = new Map<string, CalendarItemEntry[]>();
+    const pushEntry = (key: string, entry: CalendarItemEntry) => {
+      const list = entriesByDate.get(key) ?? [];
+      if (!list.some((e) => e.item.id === entry.item.id && e.milestoneType === entry.milestoneType)) {
+        list.push(entry);
+        entriesByDate.set(key, list);
+      }
+    };
+
     for (const item of allItems) {
-      const targetIso = item.deadlineAt ?? item.eventStartAt ?? item.publishedAt;
-      if (!targetIso) continue;
-      const key = toLocalDateKey(targetIso);
-      const list = itemsByDate.get(key) ?? [];
-      list.push(item);
-      itemsByDate.set(key, list);
+      const deadlineKey = item.deadlineAt ? toLocalDateKey(item.deadlineAt) : null;
+      const eventKey = item.eventStartAt ? toLocalDateKey(item.eventStartAt) : null;
+
+      if (deadlineKey && eventKey && deadlineKey !== eventKey) {
+        pushEntry(deadlineKey, { item, milestoneType: 'DEADLINE_MILESTONE' });
+        pushEntry(eventKey, { item, milestoneType: 'EVENT_OCCURRENCE' });
+      } else if (eventKey) {
+        pushEntry(eventKey, { item, milestoneType: 'EVENT_OCCURRENCE' });
+      } else if (deadlineKey) {
+        pushEntry(deadlineKey, { item, milestoneType: 'DEADLINE_MILESTONE' });
+      } else {
+        pushEntry(toLocalDateKey(item.publishedAt), {
+          item,
+          milestoneType: 'EVENT_OCCURRENCE',
+        });
+      }
     }
 
     const examsByDate = new Map<string, ExamScheduleItem[]>();
@@ -574,25 +727,49 @@ export class AcademicRepository {
       const dayOfWeek = (((d.getDay() + 6) % 7) + 1) as WeeklyClassSession['dayOfWeek'];
       const inCurrentMonth = d.getMonth() === month1Based - 1;
 
-      const dayItems = itemsByDate.get(dateKey) ?? [];
-      const dayClasses = allClasses.filter((c) => c.dayOfWeek === dayOfWeek);
+      const dayEntries = entriesByDate.get(dateKey) ?? [];
+      const dayItems = dayEntries.map((e) => e.item);
+      const baseDayClasses = allClasses.filter((c) => c.dayOfWeek === dayOfWeek);
+      const { classes: dayClasses, dayOverrides } = this.applyOverridesToDate(
+        dateKey,
+        baseDayClasses,
+        allOverrides,
+      );
       const dayExams = examsByDate.get(dateKey) ?? [];
 
       const campusSet = new Set<CampusCode>();
-      for (const c of dayClasses) campusSet.add(c.campus);
+      for (const c of dayClasses) {
+        // Cancelled class does not require physically commuting to its campus
+        if (c.override?.overrideType !== 'CANCELLED') {
+          campusSet.add(c.campus);
+        }
+      }
       for (const ex of dayExams) campusSet.add(ex.campus);
-      for (const it of dayItems) {
-        if (it.campus !== 'UNKNOWN') campusSet.add(it.campus);
+      for (const entry of dayEntries) {
+        // Only physical event occurrences (not pure form/tuition deadlines) cause physical campus travel
+        if (
+          entry.milestoneType === 'EVENT_OCCURRENCE' &&
+          entry.item.campus !== 'UNKNOWN'
+        ) {
+          campusSet.add(entry.item.campus);
+        }
       }
 
       const campusesPresent = Array.from(campusSet);
       const conflict = detectSameDayCampusConflict(campusesPresent);
 
       const stickerSet = new Set<StickerType>();
-      if (dayClasses.length > 0) stickerSet.add('CLASS');
+      if (dayClasses.some((c) => c.override?.overrideType !== 'CANCELLED')) {
+        stickerSet.add('CLASS');
+      }
+      if (dayOverrides.length > 0) stickerSet.add('OVERRIDE');
       if (dayExams.length > 0) stickerSet.add('EXAM');
-      for (const it of dayItems) {
-        stickerSet.add(mapCategoryToSticker(it.category));
+      for (const entry of dayEntries) {
+        if (entry.milestoneType === 'DEADLINE_MILESTONE') {
+          stickerSet.add(entry.item.category === 'HOC_PHI' ? 'TUITION' : 'DEADLINE');
+        } else {
+          stickerSet.add(mapCategoryToSticker(entry.item.category));
+        }
       }
       if (conflict.hasConflict) stickerSet.add('CONFLICT');
 
@@ -602,8 +779,10 @@ export class AcademicRepository {
         inCurrentMonth,
         isToday: dateKey === todayKey,
         items: dayItems,
+        itemEntries: dayEntries,
         classes: dayClasses,
         exams: dayExams,
+        overrides: dayOverrides,
         campusesPresent,
         hasCampusConflict: conflict.hasConflict,
         conflictDetail: conflict.detail,
@@ -622,17 +801,24 @@ export class AcademicRepository {
     if (Number.isNaN(d.getTime())) return { hasConflict: false };
     const dayOfWeek = (((d.getDay() + 6) % 7) + 1) as WeeklyClassSession['dayOfWeek'];
 
-    const classes = this.getWeeklyClasses().filter((c) => c.dayOfWeek === dayOfWeek);
+    const baseClasses = this.getWeeklyClasses().filter((c) => c.dayOfWeek === dayOfWeek);
+    const { classes } = this.applyOverridesToDate(
+      dateKey,
+      baseClasses,
+      this.getScheduleOverrides(),
+    );
     const exams = this.getExamSchedules().filter(
       (ex) => toLocalDateKey(ex.examDate) === dateKey,
     );
     const items = this.getFeedItems({ limit: 500 }).filter((it) => {
-      const target = it.deadlineAt ?? it.eventStartAt ?? it.publishedAt;
-      return toLocalDateKey(target) === dateKey;
+      if (!it.eventStartAt) return false;
+      return toLocalDateKey(it.eventStartAt) === dateKey;
     });
 
     const campuses: CampusCode[] = [
-      ...classes.map((c) => c.campus),
+      ...classes
+        .filter((c) => c.override?.overrideType !== 'CANCELLED')
+        .map((c) => c.campus),
       ...exams.map((ex) => ex.campus),
       ...items.map((it) => it.campus),
     ];
@@ -728,6 +914,22 @@ export class AcademicRepository {
     return toStore;
   }
 
+  getMetaFlag(key: string): string | undefined {
+    const row = this.dbManager.db
+      .prepare('SELECT value_json FROM app_settings WHERE key = ?')
+      .get(`meta:${key}`);
+    return row ? String(row.value_json) : undefined;
+  }
+
+  setMetaFlag(key: string, val: string): void {
+    this.dbManager.db
+      .prepare(
+        `INSERT INTO app_settings (key, value_json) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+      )
+      .run(`meta:${key}`, val);
+  }
+
   clearDemoData(): void {
     this.dbManager.db
       .prepare(
@@ -739,6 +941,7 @@ export class AcademicRepository {
     this.dbManager.db.prepare('DELETE FROM weekly_classes WHERE is_demo = 1').run();
     this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE is_demo = 1').run();
     this.dbManager.db.prepare('DELETE FROM course_grades WHERE is_demo = 1').run();
+    this.dbManager.db.prepare('DELETE FROM schedule_overrides WHERE is_demo = 1').run();
   }
 
   countItems(): number {

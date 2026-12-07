@@ -18,6 +18,7 @@ const CATEGORY_TABS: Array<{ id: ItemCategory | 'ALL'; label: string }> = [
   { id: 'ALL', label: 'Tất cả' },
   { id: 'DRL', label: 'Điểm rèn luyện' },
   { id: 'CHUYEN_DE', label: 'Chuyên đề' },
+  { id: 'HOC_PHI', label: 'Học phí & ĐKHP' },
   { id: 'GIANG_VIEN', label: 'Giảng viên' },
   { id: 'DEADLINE', label: 'Deadline' },
   { id: 'LICH_THI', label: 'Lịch thi' },

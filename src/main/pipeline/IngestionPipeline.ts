@@ -10,6 +10,7 @@ import type { AcademicRepository } from '../storage/AcademicRepository';
 import { buildSpecificationFromRule } from '../storage/FilterSpecification';
 import { AttachmentParserRegistry } from './AttachmentParsers';
 import { detectHcmusCampus, extractRegistrationUrl } from './CampusExtractor';
+import { extractScheduleOverride } from './ScheduleOverrideExtractor';
 import type {
   ISummarizerStrategy,
   SummarizationResult,
@@ -224,6 +225,20 @@ export class PersistAndNotifyHandler extends BasePipelineHandler {
     });
 
     ctx.persistedItem = saved;
+
+    // Auto-extract sudden room changes, cancellations, or makeup classes
+    const detectedOverride = extractScheduleOverride(
+      saved,
+      this.repo.getWeeklyClasses(),
+    );
+    if (detectedOverride) {
+      this.repo.upsertScheduleOverride({
+        ...detectedOverride,
+        id: `ovr-${saved.id}-${detectedOverride.targetDate}`,
+        isDemo: this.isDemoModeItem,
+      });
+    }
+
     this.eventBus.emit('ITEM_INGESTED', { item: saved, isNew: !existedBefore });
 
     // Check urgent deadline within 24h

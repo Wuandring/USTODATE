@@ -7,8 +7,8 @@ import type {
 import { stripVietnameseAccents } from '../storage/VietnameseSearchNormalizer';
 import {
   detectHcmusCampus,
+  extractEventAndDeadlineDates,
   extractRegistrationUrl,
-  extractVietnameseDateIso,
 } from './CampusExtractor';
 
 export interface SummarizationResult {
@@ -48,6 +48,7 @@ const GeminiResponseSchema = z.object({
     'LICH_HOC',
     'GIANG_VIEN',
     'HOC_VU',
+    'HOC_PHI',
     'OTHER',
   ]),
   campus: z.enum(['CS1', 'CS2', 'ONLINE', 'UNKNOWN']),
@@ -90,7 +91,7 @@ export class GeminiFlashStrategy implements ISummarizerStrategy {
     const prompt = `Bạn là trợ lý học tập của sinh viên Khoa CNTT (FIT) - Trường ĐH Khoa học Tự nhiên ĐHQG-HCM (HCMUS).
 Hãy đọc kỹ thông báo (kể cả nội dung file đính kèm) và trả về JSON đúng schema sau:
 - summary: Tóm tắt ngắn gọn 2-3 câu bằng tiếng Việt rõ ràng: việc gì, đối tượng áp dụng (khóa/ngành), mốc thời gian hoặc điểm ĐRL/chuyên đề quan trọng.
-- category: Chọn 1 trong ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'LICH_HOC', 'GIANG_VIEN', 'HOC_VU', 'OTHER'].
+- category: Chọn 1 trong ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'LICH_HOC', 'GIANG_VIEN', 'HOC_VU', 'HOC_PHI', 'OTHER']. Chọn 'HOC_PHI' cho đóng học phí, gia hạn học phí, đăng ký/hiệu chỉnh học phần (ĐKHP).
 - campus: Chọn 'CS1' (227 Nguyễn Văn Cừ, Q.5), 'CS2' (Linh Trung, Thủ Đức, ĐHQG), 'ONLINE' (Zoom/Meet/Teams), hoặc 'UNKNOWN'.
 - locationText: Địa điểm cụ thể (ví dụ "Hội trường I - CS1" hoặc "Phòng E204 - CS2").
 - eventStartAt: ISO-8601 (+07:00) nếu là sự kiện/chuyên đề/lịch thi có ngày giờ, ngược lại null.
@@ -166,7 +167,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
     const category = this.classifyCategory(input.item, norm, senderNorm);
     const campusInfo = detectHcmusCampus(fullText, input.item.locationHint);
     const registrationUrl = extractRegistrationUrl(fullText);
-    const detectedDate = extractVietnameseDateIso(fullText);
+    const extractedDates = extractEventAndDeadlineDates(fullText);
 
     const isSpam =
       category === 'OTHER' &&
@@ -179,6 +180,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
     if (category === 'CHUYEN_DE') tags.add('Chuyên đề');
     if (category === 'LICH_THI') tags.add('Lịch thi');
     if (category === 'GIANG_VIEN') tags.add('Giảng viên');
+    if (category === 'HOC_PHI') tags.add('Học phí & ĐKHP');
     if (campusInfo.campus !== 'UNKNOWN') tags.add(campusInfo.campus);
     if (input.item.attachments && input.item.attachments.length > 0) {
       tags.add('Có file đính kèm');
@@ -194,11 +196,15 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
 
     const deadlineAt =
       input.item.deadlineAt ??
-      (category === 'DEADLINE' || category === 'DRL' ? detectedDate : undefined);
+      extractedDates.deadlineAt ??
+      (category === 'DEADLINE' || category === 'DRL' || category === 'HOC_PHI'
+        ? extractedDates.eventStartAt
+        : undefined);
     const eventStartAt =
       input.item.eventStartAt ??
+      extractedDates.eventStartAt ??
       (category === 'CHUYEN_DE' || category === 'LICH_THI' || category === 'LICH_HOC'
-        ? detectedDate
+        ? extractedDates.deadlineAt
         : undefined);
 
     return {
@@ -224,6 +230,13 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
     if (item.preDetectedCategory) return item.preDetectedCategory;
 
     if (
+      /\b(hoc phi|dong hoc phi|gia han hoc phi|no hoc phi|dang ky hoc phan|hieu chinh dkhp|dkhp)\b/.test(
+        norm,
+      )
+    ) {
+      return 'HOC_PHI';
+    }
+    if (
       senderNorm.includes('diemrenluyen') ||
       /\b(diem ren luyen|ren luyen|minh chung|cong diem|drl)\b/.test(norm)
     ) {
@@ -238,7 +251,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       return 'LICH_THI';
     }
     if (
-      /\b(nghi hoc|hoc bu|doi phong|doi lich|thoi khoa bieu|thay doi phong)\b/.test(
+      /\b(nghi hoc|hoc bu|doi phong|doi lich|thoi khoa bieu|thay doi phong|chuyen phong|chuyen sang online)\b/.test(
         norm,
       ) ||
       Boolean(item.lecturerName) ||
@@ -255,7 +268,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
     if (
       senderNorm.includes('ctsv') ||
       senderNorm.includes('hcmus.edu.vn') ||
-      /\b(hoc bong|hoc phi|tot nghiep|dang ky hoc phan|dkhp|ctsv)\b/.test(norm)
+      /\b(hoc bong|tot nghiep|ctsv)\b/.test(norm)
     ) {
       return 'HOC_VU';
     }
@@ -270,7 +283,8 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
   ): number {
     if (isSpam) return 10;
     let score = 50;
-    if (category === 'LICH_THI') score = 95;
+    if (category === 'HOC_PHI') score = 98;
+    else if (category === 'LICH_THI') score = 95;
     else if (category === 'DRL') score = 90;
     else if (category === 'DEADLINE') score = 88;
     else if (category === 'CHUYEN_DE') score = 85;

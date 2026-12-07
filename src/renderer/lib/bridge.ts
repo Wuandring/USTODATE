@@ -7,11 +7,14 @@ import {
 import type { UstodateBridgeApi } from '../../shared/preload-api';
 import type {
   AppSettings,
+  CalendarClassInstance,
   CalendarDayCell,
+  CalendarItemEntry,
   CampusCode,
   CourseGradeItem,
   ExamScheduleItem,
   ItemCategory,
+  ScheduleOverrideItem,
   SearchHit,
   StickerType,
   SyncStatusOverview,
@@ -46,10 +49,13 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     return { ds, iso: `${ds}T${hhmm}:00+07:00` };
   };
   const wedOffset = ((3 - now.getDay() + 7) % 7) || 2;
+  const thuOffset = ((4 - now.getDay() + 7) % 7) || 3;
   const today = dateAt(0, '08:00');
   const plus1 = dateAt(1, '23:55');
+  const plus2 = dateAt(2, '17:00');
+  const wedMinus1 = dateAt(wedOffset - 1, '22:00');
   const wed = dateAt(wedOffset, '14:00');
-  const plus4 = dateAt(4, '07:30');
+  const thu = dateAt(thuOffset, '12:30');
   const plus6 = dateAt(6, '23:59');
   const plus9 = dateAt(9, '07:30');
   const plus12 = dateAt(12, '13:30');
@@ -214,7 +220,47 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     },
   ];
 
+  let overrides: ScheduleOverrideItem[] = [
+    {
+      id: 'demo-ovr-1',
+      courseCode: 'CSC14003',
+      courseName: 'Nhập môn Trí tuệ nhân tạo',
+      targetDate: thu.ds,
+      overrideType: 'ROOM_CHANGE',
+      newRoom: 'E105',
+      newCampus: 'CS2',
+      note: 'Đổi phòng đột xuất từ E302 sang E105 theo thông báo giảng viên',
+    },
+  ];
+
   let items: UnifiedAcademicItem[] = [
+    {
+      id: 'item-hp',
+      externalId: 'demo-hocphi-1',
+      source: 'HCMUS_PORTAL',
+      category: 'HOC_PHI',
+      title: '[Phòng KHTC] Hạn đóng Học phí HK1 2026-2027 & Hiệu chỉnh ĐKHP',
+      rawContent: 'Hoàn tất đóng học phí HK1 qua Portal trước 17:00.',
+      summary:
+        'Hạn chót đóng học phí HK1 trước 17:00 để không bị khóa lịch thi; kiểm tra công nợ tại cổng student.hcmus.edu.vn.',
+      senderEmail: 'khtc@hcmus.edu.vn',
+      publishedAt: today.iso,
+      deadlineAt: plus2.iso,
+      campus: 'ONLINE',
+      locationText: 'Portal Sinh viên (student.hcmus.edu.vn)',
+      registrationUrl: 'https://student.hcmus.edu.vn/',
+      sourceUrl: 'https://ctsv.hcmus.edu.vn/',
+      attachmentNames: [],
+      tags: ['Học phí', 'ĐKHP'],
+      priorityScore: 99,
+      isRead: false,
+      isPinned: true,
+      isImportant: true,
+      summarizedBy: 'LOCAL_HEURISTIC',
+      contentHash: 'hp1',
+      createdAt: today.iso,
+      updatedAt: today.iso,
+    },
     {
       id: 'item-1',
       externalId: 'demo-drl-1',
@@ -228,7 +274,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       publishedAt: today.iso,
       deadlineAt: plus6.iso,
       campus: 'CS2',
-      locationText: 'Phòng CTSV - Nhà điều hành CS2 Linh Trung & Online',
+      locationText: 'Phòng CTSV - CS2 Linh Trung & Online',
       registrationUrl: 'https://hcmus.drl.vn/',
       sourceUrl: 'https://ctsv.hcmus.edu.vn/',
       attachmentNames: ['Ke-hoach-DRL-HK1-2026.pdf'],
@@ -248,11 +294,12 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       source: 'FB_GROUP',
       category: 'CHUYEN_DE',
       title: 'Chuyên đề Công nghệ: LLM Agents & Edge AI cho Sinh viên FIT',
-      rawContent: 'Tổ chức lúc 14:00 tại Hội trường I, 227 Nguyễn Văn Cừ Q5.',
+      rawContent: 'Tổ chức lúc 14:00 tại Hội trường I, 227 Nguyễn Văn Cừ Q5. Đóng form tối hôm trước.',
       summary:
-        'Chuyên đề chiều thứ 4 lúc 14:00 tại Hội trường I (CS1 NVC). Điểm danh tính 1 Chuyên đề bắt buộc & +3đ ĐRL.',
+        'Chuyên đề chiều thứ 4 lúc 14:00 tại Hội trường I (CS1 NVC), tính 1 Chuyên đề + 3đ ĐRL. Điền form trước 22:00 tối hôm trước.',
       lecturerName: 'Đoàn - Hội FIT HCMUS',
       publishedAt: today.iso,
+      deadlineAt: wedMinus1.iso,
       eventStartAt: wed.iso,
       campus: 'CS1',
       locationText: 'Hội trường I - CS1 (227 Nguyễn Văn Cừ, Q.5)',
@@ -300,20 +347,20 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       externalId: 'demo-gv-1',
       source: 'OUTLOOK',
       category: 'GIANG_VIEN',
-      title: '[CSC14003] Thầy báo đổi phòng học bù tuần này sang E105',
-      rawContent: 'Buổi thực hành bù lúc 07:30 sáng tại phòng E105 - CS2 Linh Trung.',
+      title: '[CSC14003] Thầy báo đổi phòng học chiều thứ 5 sang E105',
+      rawContent: 'Buổi học chiều thứ 5 đổi phòng từ E302 sang phòng E105 - CS2 Linh Trung.',
       summary:
-        'Lớp CSC14003 học bù lúc 07:30 tại phòng E105 (CS2 Linh Trung), mang theo laptop cài Python.',
+        'Lớp CSC14003 chiều thứ 5 đổi phòng đột xuất từ E302 sang E105 (CS2 Linh Trung).',
       courseCode: 'CSC14003',
       lecturerName: 'PGS.TS. Nguyễn Ngọc Thảo',
       senderEmail: 'nnthao@fit.hcmus.edu.vn',
       publishedAt: today.iso,
-      eventStartAt: plus4.iso,
+      eventStartAt: thu.iso,
       campus: 'CS2',
       locationText: 'Phòng E105 - CS2 Linh Trung',
       attachmentNames: [],
       tags: ['Giảng viên', 'Đổi phòng', 'CS2'],
-      priorityScore: 91,
+      priorityScore: 92,
       isRead: false,
       isPinned: false,
       isImportant: true,
@@ -332,6 +379,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     if (cat === 'CHUYEN_DE') return 'SEMINAR';
     if (cat === 'LICH_THI') return 'EXAM';
     if (cat === 'GIANG_VIEN') return 'LECTURER';
+    if (cat === 'HOC_PHI') return 'TUITION';
     return 'DEADLINE';
   };
 
@@ -340,6 +388,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       const activeItems = demoEnabled ? items : [];
       const activeClasses = demoEnabled ? classes : [];
       const activeExams = demoEnabled ? exams : [];
+      const activeOverrides = demoEnabled ? overrides : [];
 
       const firstDay = new Date(year, month1Based - 1, 1);
       const startOffset = (firstDay.getDay() + 6) % 7;
@@ -353,17 +402,46 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
         const date = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
         const dow = (((d.getDay() + 6) % 7) + 1) as WeeklyClassSession['dayOfWeek'];
 
-        const dayItems = activeItems.filter((it) =>
-          (it.deadlineAt ?? it.eventStartAt ?? it.publishedAt).slice(0, 10) === date,
-        );
-        const dayClasses = activeClasses.filter((c) => c.dayOfWeek === dow);
+        const dayEntries: CalendarItemEntry[] = [];
+        for (const it of activeItems) {
+          const dlKey = it.deadlineAt?.slice(0, 10);
+          const evKey = it.eventStartAt?.slice(0, 10);
+          if (dlKey && evKey && dlKey !== evKey) {
+            if (dlKey === date) dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
+            if (evKey === date) dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
+          } else if (evKey === date) {
+            dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
+          } else if (dlKey === date) {
+            dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
+          } else if (!evKey && !dlKey && it.publishedAt.slice(0, 10) === date) {
+            dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
+          }
+        }
+        const dayItems = dayEntries.map((e) => e.item);
+        const dayOverrides = activeOverrides.filter((o) => o.targetDate === date);
+        const dayClasses: CalendarClassInstance[] = activeClasses
+          .filter((c) => c.dayOfWeek === dow)
+          .map((cls) => {
+            const ovr = dayOverrides.find((o) => o.courseCode === cls.courseCode);
+            if (!ovr) return { ...cls };
+            return {
+              ...cls,
+              room: ovr.newRoom ?? cls.room,
+              campus: ovr.newCampus ?? cls.campus,
+              override: ovr,
+            };
+          });
         const dayExams = activeExams.filter((ex) => ex.examDate === date);
 
         const campusSet = new Set<CampusCode>();
-        dayClasses.forEach((c) => campusSet.add(c.campus));
+        dayClasses.forEach((c) => {
+          if (c.override?.overrideType !== 'CANCELLED') campusSet.add(c.campus);
+        });
         dayExams.forEach((ex) => campusSet.add(ex.campus));
-        dayItems.forEach((it) => {
-          if (it.campus !== 'UNKNOWN') campusSet.add(it.campus);
+        dayEntries.forEach((entry) => {
+          if (entry.milestoneType === 'EVENT_OCCURRENCE' && entry.item.campus !== 'UNKNOWN') {
+            campusSet.add(entry.item.campus);
+          }
         });
 
         const campusesPresent = Array.from(campusSet);
@@ -371,9 +449,16 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
           campusesPresent.includes('CS1') && campusesPresent.includes('CS2');
 
         const stickers = new Set<StickerType>();
-        if (dayClasses.length > 0) stickers.add('CLASS');
+        if (dayClasses.some((c) => c.override?.overrideType !== 'CANCELLED')) stickers.add('CLASS');
+        if (dayOverrides.length > 0) stickers.add('OVERRIDE');
         if (dayExams.length > 0) stickers.add('EXAM');
-        dayItems.forEach((it) => stickers.add(stickerForCat(it.category)));
+        dayEntries.forEach((entry) => {
+          if (entry.milestoneType === 'DEADLINE_MILESTONE') {
+            stickers.add(entry.item.category === 'HOC_PHI' ? 'TUITION' : 'DEADLINE');
+          } else {
+            stickers.add(stickerForCat(entry.item.category));
+          }
+        });
         if (hasCampusConflict) stickers.add('CONFLICT');
 
         cells.push({
@@ -382,8 +467,10 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
           inCurrentMonth: d.getMonth() === month1Based - 1,
           isToday: date === today.ds,
           items: dayItems,
+          itemEntries: dayEntries,
           classes: dayClasses,
           exams: dayExams,
+          overrides: dayOverrides,
           campusesPresent,
           hasCampusConflict,
           conflictDetail: hasCampusConflict
@@ -516,6 +603,32 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
     async openExternalUrl(url) {
       window.open(url, '_blank', 'noopener,noreferrer');
+    },
+
+    async testFitMoodleConnection() {
+      return {
+        ok: false,
+        message: 'Chưa có token FIT Moodle (dán token rồi bấm Lưu & Kiểm tra thử).',
+      };
+    },
+
+    async revealExtensionFolder() {
+      // No-op in standalone browser preview
+    },
+
+    async upsertScheduleOverride(ovr) {
+      const saved: ScheduleOverrideItem = {
+        ...ovr,
+        id: ovr.id ?? `ovr-${Date.now()}`,
+      };
+      overrides = [...overrides.filter((o) => o.id !== saved.id), saved];
+      notify();
+      return saved;
+    },
+
+    async deleteScheduleOverride(id) {
+      overrides = overrides.filter((o) => o.id !== id);
+      notify();
     },
 
     onQuickSearchRequested: () => () => {},

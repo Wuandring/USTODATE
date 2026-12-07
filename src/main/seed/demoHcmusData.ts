@@ -1,11 +1,14 @@
 import type {
   CourseGradeItem,
   ExamScheduleItem,
+  ScheduleOverrideItem,
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
-import type { AcademicRepository } from '../storage/AcademicRepository';
 import { convertScore10To4, isNonGpaCourse } from '../connectors/GpaCalculator';
+import type { AcademicRepository } from '../storage/AcademicRepository';
+
+export const DEMO_SEED_VERSION = 'v2';
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -30,15 +33,18 @@ export function buildDemoDataset(now = new Date()): {
   classes: Array<WeeklyClassSession & { isDemo: boolean }>;
   exams: Array<ExamScheduleItem & { isDemo: boolean }>;
   grades: Array<CourseGradeItem & { isDemo: boolean }>;
+  overrides: Array<ScheduleOverrideItem & { isDemo: boolean }>;
 } {
-  // Choose an upcoming Wednesday (jsDay = 3) for the CS2 class + CS1 seminar conflict demo
   const wedOffset = findNextWeekdayOffset(now, 3);
+  const thuOffset = findNextWeekdayOffset(now, 4);
   const today = makeDateOffset(now, 0, '08:00');
   const plus1 = makeDateOffset(now, 1, '23:55');
+  const plus2 = makeDateOffset(now, 2, '17:00');
+  const wedMinus1 = makeDateOffset(now, wedOffset - 1, '22:00');
   const wed = makeDateOffset(now, wedOffset, '14:00');
-  const plus4 = makeDateOffset(now, 4, '07:30');
+  const thu = makeDateOffset(now, thuOffset, '12:30');
   const plus6 = makeDateOffset(now, 6, '23:59');
-  const plus9 = makeDateOffset(now, 9, '08:00');
+  const plus9 = makeDateOffset(now, 9, '07:30');
   const plus12 = makeDateOffset(now, 12, '13:30');
 
   const classes: Array<WeeklyClassSession & { isDemo: boolean }> = [
@@ -46,7 +52,7 @@ export function buildDemoDataset(now = new Date()): {
       id: 'demo-cls-1',
       courseCode: 'CSC10007',
       courseName: 'Hệ điều hành',
-      dayOfWeek: 1, // Thứ 2
+      dayOfWeek: 1,
       startPeriod: 1,
       endPeriod: 4,
       startTime: '07:30',
@@ -61,7 +67,7 @@ export function buildDemoDataset(now = new Date()): {
       id: 'demo-cls-2',
       courseCode: 'CSC10008',
       courseName: 'Mạng máy tính',
-      dayOfWeek: 3, // Thứ 4 (same day as CS1 seminar!)
+      dayOfWeek: 3,
       startPeriod: 1,
       endPeriod: 4,
       startTime: '07:30',
@@ -76,7 +82,7 @@ export function buildDemoDataset(now = new Date()): {
       id: 'demo-cls-3',
       courseCode: 'CSC14003',
       courseName: 'Nhập môn Trí tuệ nhân tạo',
-      dayOfWeek: 4, // Thứ 5
+      dayOfWeek: 4,
       startPeriod: 6,
       endPeriod: 9,
       startTime: '12:30',
@@ -91,7 +97,7 @@ export function buildDemoDataset(now = new Date()): {
       id: 'demo-cls-4',
       courseCode: 'CSC13002',
       courseName: 'Nhập môn Công nghệ phần mềm',
-      dayOfWeek: 5, // Thứ 6
+      dayOfWeek: 5,
       startPeriod: 2,
       endPeriod: 5,
       startTime: '08:20',
@@ -100,6 +106,20 @@ export function buildDemoDataset(now = new Date()): {
       campus: 'CS1',
       lecturer: 'TS. Phạm Minh Khôi',
       semester: 'HK1 2026-2027',
+      isDemo: true,
+    },
+  ];
+
+  const overrides: Array<ScheduleOverrideItem & { isDemo: boolean }> = [
+    {
+      id: 'demo-ovr-thu-1',
+      courseCode: 'CSC14003',
+      courseName: 'Nhập môn Trí tuệ nhân tạo',
+      targetDate: thu.dateStr,
+      overrideType: 'ROOM_CHANGE',
+      newRoom: 'E105',
+      newCampus: 'CS2',
+      note: 'Đổi phòng đột xuất từ E302 sang E105 theo thông báo giảng viên',
       isDemo: true,
     },
   ];
@@ -167,19 +187,45 @@ export function buildDemoDataset(now = new Date()): {
     Omit<UnifiedAcademicItem, 'id' | 'createdAt' | 'updatedAt'> & { isDemo: boolean }
   > = [
     {
+      externalId: 'demo-hocphi-1',
+      source: 'HCMUS_PORTAL',
+      category: 'HOC_PHI',
+      title: '[Phòng KHTC] Hạn đóng Học phí HK1 2026-2027 & Hiệu chỉnh ĐKHP',
+      rawContent:
+        'Sinh viên hoàn tất đóng học phí HK1 qua cổng thanh toán Portal trước 17:00. Sau hạn trên hệ thống sẽ khóa quyền xem lịch thi cuối kỳ.',
+      summary:
+        'Hạn chót đóng học phí HK1 trước 17:00 để không bị khóa lịch thi; kiểm tra công nợ tại cổng student.hcmus.edu.vn.',
+      senderEmail: 'khtc@hcmus.edu.vn',
+      publishedAt: today.isoStr,
+      deadlineAt: plus2.isoStr,
+      campus: 'ONLINE',
+      locationText: 'Portal Sinh viên (student.hcmus.edu.vn)',
+      registrationUrl: 'https://student.hcmus.edu.vn/',
+      sourceUrl: 'https://ctsv.hcmus.edu.vn/',
+      attachmentNames: [],
+      tags: ['Học phí', 'ĐKHP', 'Portal'],
+      priorityScore: 99,
+      isRead: false,
+      isPinned: true,
+      isImportant: true,
+      summarizedBy: 'LOCAL_HEURISTIC',
+      contentHash: 'demo-hash-hp-1',
+      isDemo: true,
+    },
+    {
       externalId: 'demo-drl-outlook-1',
       source: 'OUTLOOK',
       category: 'DRL',
       title: '[CTSV] Đợt nộp minh chứng Điểm rèn luyện HK1 & Cộng điểm hoạt động',
       rawContent:
-        'Phòng CTSV thông báo sinh viên kiểm tra điểm dự kiến và nộp bổ sung minh chứng ĐRL trước hạn chót trên cổng hcmus.drl.vn. Chi tiết xem file PDF đính kèm.',
+        'Phòng CTSV thông báo sinh viên kiểm tra điểm dự kiến và nộp bổ sung minh chứng ĐRL trước hạn chót trên cổng hcmus.drl.vn.',
       summary:
         'Nộp minh chứng ĐRL bổ sung trên hcmus.drl.vn cho tất cả khóa K22-K26; cộng tối đa 10đ Mục 3 khi có giấy xác nhận hoạt động khoa.',
       senderEmail: 'diemrenluyen@hcmus.edu.vn',
       publishedAt: today.isoStr,
       deadlineAt: plus6.isoStr,
       campus: 'CS2',
-      locationText: 'Phòng CTSV - Nhà điều hành CS2 Linh Trung & Online',
+      locationText: 'Phòng CTSV - CS2 Linh Trung & Online',
       registrationUrl: 'https://hcmus.drl.vn/',
       sourceUrl: 'https://ctsv.hcmus.edu.vn/',
       attachmentNames: ['Ke-hoach-DRL-HK1-2026.pdf'],
@@ -198,11 +244,12 @@ export function buildDemoDataset(now = new Date()): {
       category: 'CHUYEN_DE',
       title: 'Chuyên đề Công nghệ: LLM Agents & Edge AI cho Sinh viên FIT',
       rawContent:
-        'Đoàn - Hội Khoa CNTT tổ chức chuyên đề lúc 14:00 tại Hội trường I (227 Nguyễn Văn Cừ, Q.5). Sinh viên tham dự điểm danh cuối giờ được tính 1 buổi Chuyên đề + 3đ ĐRL.',
+        'Đoàn - Hội Khoa CNTT tổ chức chuyên đề lúc 14:00 tại Hội trường I (227 Nguyễn Văn Cừ, Q.5). Hạn chót điền form đăng ký chỗ ngồi trước 22:00 ngày hôm trước.',
       summary:
-        'Chuyên đề chiều thứ 4 lúc 14:00 tại Hội trường I (CS1 NVC). Điểm danh tính 1 Chuyên đề bắt buộc & +3đ ĐRL; cần điền form trước khi hết slot.',
+        'Chuyên đề chiều thứ 4 lúc 14:00 tại Hội trường I (CS1 NVC), tính 1 Chuyên đề + 3đ ĐRL. Cần điền form trước 22:00 tối hôm trước.',
       lecturerName: 'Đoàn - Hội FIT HCMUS',
       publishedAt: today.isoStr,
+      deadlineAt: wedMinus1.isoStr,
       eventStartAt: wed.isoStr,
       campus: 'CS1',
       locationText: 'Hội trường I - CS1 (227 Nguyễn Văn Cừ, Q.5)',
@@ -247,21 +294,21 @@ export function buildDemoDataset(now = new Date()): {
       externalId: 'demo-lecturer-mail-1',
       source: 'OUTLOOK',
       category: 'GIANG_VIEN',
-      title: '[CSC14003] Thầy báo đổi phòng học bù tuần này sang E105',
+      title: '[CSC14003] Thầy báo đổi phòng học chiều thứ 5 sang E105',
       rawContent:
-        'Chào lớp NM TTNT, buổi thực hành bù sẽ diễn ra lúc 07:30 sáng tại phòng E105 - CS2 Linh Trung. Các bạn nhớ mang laptop cài sẵn Python.',
+        'Chào lớp NM TTNT, buổi học chiều thứ 5 tuần này đổi phòng từ E302 sang phòng E105 - CS2 Linh Trung.',
       summary:
-        'Lớp CSC14003 học bù lúc 07:30 tại phòng E105 (CS2 Linh Trung), mang theo laptop cài Python.',
+        'Lớp CSC14003 chiều thứ 5 đổi phòng đột xuất từ E302 sang E105 (CS2 Linh Trung).',
       courseCode: 'CSC14003',
       lecturerName: 'PGS.TS. Nguyễn Ngọc Thảo',
       senderEmail: 'nnthao@fit.hcmus.edu.vn',
       publishedAt: today.isoStr,
-      eventStartAt: plus4.isoStr,
+      eventStartAt: thu.isoStr,
       campus: 'CS2',
       locationText: 'Phòng E105 - CS2 Linh Trung',
       attachmentNames: [],
       tags: ['Giảng viên', 'Đổi phòng', 'CS2'],
-      priorityScore: 91,
+      priorityScore: 92,
       isRead: false,
       isPinned: false,
       isImportant: true,
@@ -279,6 +326,7 @@ export function buildDemoDataset(now = new Date()): {
       summary:
         'Tuyển 30 CTV trực tại Sảnh B - CS2 Linh Trung, nhận giấy chứng nhận + 5đ ĐRL Mục 3. Đăng ký qua Google Form.',
       publishedAt: today.isoStr,
+      deadlineAt: makeDateOffset(now, 4, '20:00').isoStr,
       eventStartAt: plus6.isoStr,
       campus: 'CS2',
       locationText: 'Sảnh B - CS2 Linh Trung',
@@ -296,20 +344,29 @@ export function buildDemoDataset(now = new Date()): {
     },
   ];
 
-  return { items, classes, exams, grades };
+  return { items, classes, exams, grades, overrides };
 }
 
 export function seedDemoDataIfEnabled(repo: AcademicRepository): boolean {
   const settings = repo.getSettings();
   if (!settings.useDemoData) return false;
-  if (repo.countItems() > 0) return false;
 
+  const currentVersion = repo.getMetaFlag('demoSeedVersion');
+  if (repo.countItems() > 0 && currentVersion === DEMO_SEED_VERSION) {
+    return false;
+  }
+
+  repo.clearDemoData();
   const demo = buildDemoDataset();
   repo.replaceWeeklyClasses(demo.classes, true);
   repo.replaceExamSchedules(demo.exams, true);
   repo.replaceCourseGrades(demo.grades, true);
+  for (const ovr of demo.overrides) {
+    repo.upsertScheduleOverride(ovr);
+  }
   for (const item of demo.items) {
     repo.upsertItem(item);
   }
+  repo.setMetaFlag('demoSeedVersion', DEMO_SEED_VERSION);
   return true;
 }

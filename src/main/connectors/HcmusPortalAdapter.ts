@@ -4,9 +4,10 @@ import { HCMUS_PERIOD_SCHEDULE } from '../../shared/hcmus-constants';
 import type {
   CourseGradeItem,
   ExamScheduleItem,
+  RawAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
-import { detectHcmusCampus } from '../pipeline/CampusExtractor';
+import { detectHcmusCampus, extractVietnameseDateIso } from '../pipeline/CampusExtractor';
 import type { AcademicRepository } from '../storage/AcademicRepository';
 import { convertScore10To4, isNonGpaCourse } from './GpaCalculator';
 import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
@@ -171,6 +172,31 @@ export function parsePortalGradesHtml(
   });
 
   return grades;
+}
+
+export function parsePortalTuitionHtml(html: string): RawAcademicItem[] {
+  const $ = cheerio.load(html);
+  const items: RawAcademicItem[] = [];
+
+  $('table tr').each((idx, row) => {
+    const text = $(row).text().replace(/\s+/g, ' ').trim();
+    if (!text) return;
+    if (!/(học phí|hoc phi|đkhp|đăng ký học phần)/i.test(text)) return;
+    const deadlineAt = extractVietnameseDateIso(text);
+    if (!deadlineAt) return;
+    items.push({
+      externalId: `portal-tuition-${idx}-${deadlineAt.slice(0, 10)}`,
+      source: 'HCMUS_PORTAL',
+      title: text.slice(0, 90),
+      rawContent: text,
+      publishedAt: new Date().toISOString(),
+      deadlineAt,
+      preDetectedCategory: 'HOC_PHI',
+      tags: ['Portal', 'Học phí & ĐKHP'],
+    });
+  });
+
+  return items;
 }
 
 /**

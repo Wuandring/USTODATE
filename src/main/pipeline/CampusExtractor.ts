@@ -123,3 +123,33 @@ export function extractVietnameseDateIso(
 
   return undefined;
 }
+
+/**
+ * Extracts separate registration/submission deadline and physical event date
+ * when an announcement includes both (e.g. "Hạn đăng ký 08/12, diễn ra 09/12").
+ */
+export function extractEventAndDeadlineDates(
+  text: string,
+  referenceDate = new Date(),
+): { eventStartAt?: string; deadlineAt?: string } {
+  const deadlineSentence = text.match(
+    /(?:hạn\s*(?:đăng\s*ký|đk|nộp|chót|cuối|đóng\s*form)|đóng\s*form|deadline|trước\s*ngày)[^\n.;]{0,70}/i,
+  )?.[0];
+  const eventSentence = text.match(
+    /(?:diễn\s*ra|tổ\s*chức|khai\s*mạc|thời\s*gian\s*(?:tổ\s*chức|học\s*bù|thi)?|vào\s*lúc|bắt\s*đầu)[^\n.;]{0,70}/i,
+  )?.[0];
+
+  const deadlineAt = deadlineSentence
+    ? extractVietnameseDateIso(deadlineSentence, referenceDate)
+    : undefined;
+  const eventStartAt = eventSentence
+    ? extractVietnameseDateIso(eventSentence, referenceDate)
+    : undefined;
+
+  if (deadlineAt || eventStartAt) {
+    return { deadlineAt, eventStartAt };
+  }
+
+  const single = extractVietnameseDateIso(text, referenceDate);
+  return { eventStartAt: single };
+}

@@ -114,7 +114,7 @@ export const DEFAULT_FILTER_RULE: FilterRuleNode = {
   children: [
     {
       type: 'CATEGORY',
-      categories: ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'GIANG_VIEN'],
+      categories: ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'GIANG_VIEN', 'HOC_PHI'],
     },
     {
       type: 'SENDER',

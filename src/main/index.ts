@@ -1,9 +1,13 @@
 import { app, dialog, globalShortcut, ipcMain, shell } from 'electron';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { EXTENSION_BRIDGE_PORT } from '../shared/hcmus-constants';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 import type { SecretUpdatePayload } from '../shared/preload-api';
-import type { AppSettings, SearchFilterOptions } from '../shared/types';
+import type {
+  AppSettings,
+  ScheduleOverrideItem,
+  SearchFilterOptions,
+} from '../shared/types';
 import { FbExtensionBridgeAdapter } from './connectors/FbExtensionBridgeAdapter';
 import { FitMoodleMcpAdapter } from './connectors/FitMoodleMcpAdapter';
 import { HcmusPortalAdapter } from './connectors/HcmusPortalAdapter';
@@ -119,6 +123,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     pipeline,
     portalAdapter,
     outlookAdapter,
+    fitMoodle,
     bridge,
     coordinator,
     getCurrentSettings,
@@ -379,6 +384,40 @@ app.whenReady().then(async () => {
       return shell.openExternal(url);
     }
     return Promise.resolve();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.TEST_FIT_MOODLE, () =>
+    services.fitMoodle.testConnection(),
+  );
+
+  ipcMain.handle(IPC_CHANNELS.REVEAL_EXTENSION_FOLDER, async () => {
+    const extPath = resolve(app.getAppPath(), 'extension');
+    await shell.openPath(extPath);
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPSERT_SCHEDULE_OVERRIDE,
+    (_e, ovr: Omit<ScheduleOverrideItem, 'id'> & { id?: string }) => {
+      const saved = services.repo.upsertScheduleOverride({
+        ...ovr,
+        isDemo: false,
+      });
+      services.eventBus.emit('TRANSCRIPT_UPDATED', {
+        gpa4: services.repo.getTranscriptOverview().gpa4,
+        gpa10: services.repo.getTranscriptOverview().gpa10,
+        creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+      });
+      return saved;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELETE_SCHEDULE_OVERRIDE, (_e, id: string) => {
+    services.repo.deleteScheduleOverride(id);
+    services.eventBus.emit('TRANSCRIPT_UPDATED', {
+      gpa4: services.repo.getTranscriptOverview().gpa4,
+      gpa10: services.repo.getTranscriptOverview().gpa10,
+      creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+    });
   });
 
   // Start periodic sync scheduler

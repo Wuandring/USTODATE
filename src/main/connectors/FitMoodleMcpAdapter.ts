@@ -126,6 +126,38 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     }
   }
 
+  async testConnection(): Promise<{ ok: boolean; message: string }> {
+    if (!this.isConfigured()) {
+      return {
+        ok: false,
+        message: 'Chưa có Security Key (wstoken) hoặc tài khoản FIT Moodle.',
+      };
+    }
+    const auth = this.getAuthConfig();
+    const transport = this.createTransport(auth);
+    const client = new Client(
+      { name: 'ustodate-mcp-test', version: '1.0.0' },
+      { capabilities: {} },
+    );
+    try {
+      await client.connect(transport);
+      const res = await client.callTool({ name: 'fit_auth_status', arguments: {} });
+      const text = extractMcpText(res);
+      if (res.isError) {
+        return { ok: false, message: text || 'Token hoặc mật khẩu không hợp lệ.' };
+      }
+      const firstLine = text.split('\n').find((l) => l.trim().length > 0) ?? 'Đã kết nối FIT@HCMUS Moodle.';
+      return { ok: true, message: firstLine.replace(/^#+\s*/, '') };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : 'Không kết nối được FIT Moodle.',
+      };
+    } finally {
+      await client.close().catch(() => {});
+    }
+  }
+
   private async callWsJson<T>(
     client: Client,
     wsfunction: string,

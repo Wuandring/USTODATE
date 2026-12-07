@@ -100,6 +100,8 @@ const PIP_COLORS: Record<StickerType, { main: string; hi: string; label: string 
   DEADLINE: { main: '#E86A33', hi: '#FFB38A', label: 'Deadline' },
   EXAM: { main: '#D6336C', hi: '#FAA2C1', label: 'Lịch thi' },
   LECTURER: { main: '#2B8A9E', hi: '#99E2F2', label: 'Giảng viên' },
+  OVERRIDE: { main: '#0CA678', hi: '#96F2D7', label: 'Đổi lịch / Phòng' },
+  TUITION: { main: '#D97706', hi: '#FDE68A', label: 'Học phí & ĐKHP' },
   CONFLICT: { main: '#E03131', hi: '#FFA8A8', label: 'Chạy CS1↔CS2' },
 };
 

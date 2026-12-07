@@ -4,6 +4,7 @@ import type {
   CampusCode,
   ExamScheduleItem,
   ItemCategory,
+  ScheduleOverrideItem,
   SearchFilterOptions,
   SearchHit,
   SyncStatusOverview,
@@ -47,6 +48,12 @@ export interface UstodateBridgeApi {
     filePaths: string[],
   ): Promise<{ processed: number; titles: string[] }>;
   openExternalUrl(url: string): Promise<void>;
+  testFitMoodleConnection(): Promise<{ ok: boolean; message: string }>;
+  revealExtensionFolder(): Promise<void>;
+  upsertScheduleOverride(
+    override: Omit<ScheduleOverrideItem, 'id'> & { id?: string },
+  ): Promise<ScheduleOverrideItem>;
+  deleteScheduleOverride(id: string): Promise<void>;
   onQuickSearchRequested(cb: () => void): () => void;
   onFocusItemRequested(cb: (itemId: string) => void): () => void;
   onDomainUpdated(cb: () => void): () => void;
