@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ExternalLink, MapPin, Search, X } from 'lucide-react';
 import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
 import type { SearchHit } from '../../shared/types';
 import { getBridge } from '../lib/bridge';
+import { PixelSearchIcon } from './PixelSprites';
 
 interface SpotlightSearchModalProps {
   open: boolean;
@@ -11,13 +11,7 @@ interface SpotlightSearchModalProps {
   onOpenUrl: (url: string) => void;
 }
 
-const QUICK_HINTS = [
-  'chuyen de cs2',
-  'drl',
-  'cs1',
-  'doi phong',
-  'lab 03',
-];
+const QUICK_HINTS = ['chuyen de cs2', 'drl', 'cs1', 'doi phong', 'lab 03'];
 
 export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
   open,
@@ -51,12 +45,11 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="cel-card w-full max-w-2xl p-4"
-        style={{ backgroundColor: 'var(--paper-cream)' }}
+        className="px-panel w-full max-w-2xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 pb-3 border-b-2 border-[var(--ink-outline)]">
-          <Search className="w-5 h-5 shrink-0" />
+        <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--line-subtle)]">
+          <PixelSearchIcon size={16} />
           <input
             ref={inputRef}
             type="text"
@@ -65,30 +58,28 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
             }}
-            placeholder="Tìm thông minh không dấu: drl, chuyen de cs2, ten giang vien, ma mon..."
-            className="w-full bg-transparent outline-none text-base font-bold"
+            placeholder="Tìm thông minh không dấu: drl, chuyên đề cs2, tên giảng viên..."
+            className="w-full bg-transparent outline-none text-[15px] font-medium"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Đóng tìm kiếm"
-            className="cel-btn p-1"
-            style={{ backgroundColor: 'var(--paper-soft)' }}
+            className="px-btn py-1 px-2.5 text-[12.5px]"
           >
-            <X className="w-4 h-4" />
+            Esc
           </button>
         </div>
 
-        {/* Hint chips */}
-        <div className="flex flex-wrap items-center gap-1.5 py-2.5">
-          <span className="text-[11px] font-bold opacity-70">Gợi ý nhanh:</span>
+        {/* Grouped Hint Strip */}
+        <div className="flex flex-wrap items-center gap-2 py-2.5 text-[12px]">
+          <span className="text-[var(--ink-muted)] font-medium">Gợi ý:</span>
           {QUICK_HINTS.map((hint) => (
             <button
               key={hint}
               type="button"
               onClick={() => setQuery(hint)}
-              className="px-2 py-0.5 rounded-full border border-[var(--ink-outline)] text-[11px] font-bold cursor-pointer"
-              style={{ backgroundColor: 'var(--sticky-butter)' }}
+              className="font-mono-px px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] hover:bg-[var(--sticky-butter)] cursor-pointer text-[var(--ink-outline)]"
             >
               {hint}
             </button>
@@ -96,10 +87,10 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
         </div>
 
         {/* Results */}
-        <div className="max-h-[380px] overflow-y-auto flex flex-col gap-2 pr-1">
+        <div className="max-h-[380px] overflow-y-auto flex flex-col gap-2.5 pr-1">
           {hits.length === 0 ? (
-            <p className="text-center py-8 text-sm font-bold opacity-70">
-              Không tìm thấy mục nào khớp với "{query}".
+            <p className="text-center py-8 text-[14px] text-[var(--ink-muted)]">
+              Không tìm thấy mục nào khớp với &ldquo;{query}&rdquo;.
             </p>
           ) : (
             hits.map(({ item }) => {
@@ -109,46 +100,39 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
                 item.publishedAt
               ).slice(0, 10);
               return (
-                <div
+                <article
                   key={item.id}
-                  className="p-3 rounded-xl border-2 border-[var(--ink-outline)] flex flex-col gap-1.5"
-                  style={{ backgroundColor: 'var(--paper-soft)' }}
+                  className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-1.5"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="sticker-chip font-extrabold">
-                      {CATEGORY_LABELS_VI[item.category]} • {item.source}
-                    </span>
-                    <span className="inline-flex items-center gap-1 text-[11px] font-extrabold">
-                      <MapPin className="w-3 h-3" />
-                      {item.campus}
-                    </span>
-                  </div>
-                  <p className="font-display text-base font-extrabold">{item.title}</p>
-                  <p className="text-xs font-semibold opacity-90">{item.summary}</p>
-                  <div className="flex items-center justify-end gap-2 pt-1">
+                  <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+                    {CATEGORY_LABELS_VI[item.category]} · {item.source} · {item.campus}
+                  </p>
+                  <h3 className="text-[15px] font-semibold">{item.title}</h3>
+                  <p className="text-[14px] font-normal leading-relaxed">
+                    {item.summary}
+                  </p>
+                  <div className="flex items-center justify-end gap-3 pt-1 text-[12.5px]">
                     <button
                       type="button"
                       onClick={() => {
                         onSelectDateFromItem(targetDate);
                         onClose();
                       }}
-                      className="cel-btn px-2.5 py-1 text-xs font-extrabold"
-                      style={{ backgroundColor: 'var(--sticky-mint)' }}
+                      className="px-btn px-btn-primary py-1 text-[12.5px]"
                     >
-                      📅 Xem trên Lịch ({targetDate})
+                      Mở ngày {targetDate}
                     </button>
                     {item.registrationUrl && (
                       <button
                         type="button"
                         onClick={() => onOpenUrl(item.registrationUrl!)}
-                        className="cel-btn px-2.5 py-1 text-xs font-extrabold inline-flex items-center gap-1"
-                        style={{ backgroundColor: 'var(--sticky-butter)' }}
+                        className="font-semibold underline underline-offset-2 text-[var(--ink-outline)] cursor-pointer bg-transparent border-0 p-0"
                       >
-                        <ExternalLink className="w-3 h-3" /> Form ĐK
+                        Form đăng ký
                       </button>
                     )}
                   </div>
-                </div>
+                </article>
               );
             })
           )}

@@ -1,5 +1,4 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, CheckCircle2, ExternalLink, MapPin, Paperclip } from 'lucide-react';
 import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
 import type {
   CampusCode,
@@ -14,6 +13,15 @@ interface FeedBoardViewProps {
   onTogglePin: (id: string) => void;
   onJumpToDate: (date: string) => void;
 }
+
+const CATEGORY_TABS: Array<{ id: ItemCategory | 'ALL'; label: string }> = [
+  { id: 'ALL', label: 'Tất cả' },
+  { id: 'DRL', label: 'Điểm rèn luyện' },
+  { id: 'CHUYEN_DE', label: 'Chuyên đề' },
+  { id: 'GIANG_VIEN', label: 'Giảng viên' },
+  { id: 'DEADLINE', label: 'Deadline' },
+  { id: 'LICH_THI', label: 'Lịch thi' },
+];
 
 export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
   items,
@@ -35,78 +43,55 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
   }, [items, selectedCat, selectedCampus]);
 
   return (
-    <div className="cel-card p-5 flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="px-panel p-4 md:p-5 flex flex-col gap-4">
+      {/* Single Clean Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--line-subtle)]">
         <div>
-          <h2 className="font-display text-2xl font-extrabold">
-            Hộp thư & Tin tức đã lọc ({filtered.length})
-          </h2>
-          <p className="text-xs font-bold opacity-75">
-            Gom đủ ĐRL, Chuyên đề, Mail Giảng viên, FIT Moodle và Group Facebook
+          <h1 className="text-[19px] font-bold">Hộp tin đã lọc ({filtered.length})</h1>
+          <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
+            Tổng hợp tự động từ Outlook, FIT Moodle, Web trường và Group Facebook
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {(['ALL', 'CS1', 'CS2', 'ONLINE'] as Array<CampusCode | 'ALL'>).map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setSelectedCampus(c)}
-              className="cel-btn px-2.5 py-1 text-xs font-extrabold"
-              style={{
-                backgroundColor:
-                  selectedCampus === c ? 'var(--sticky-mint)' : 'var(--paper-soft)',
-              }}
-            >
-              {c === 'ALL' ? 'Mọi cơ sở' : c}
-            </button>
-          ))}
-        </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="px-segment-group" role="group" aria-label="Lọc theo loại tin">
+            {CATEGORY_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSelectedCat(tab.id)}
+                className={`px-segment-btn ${selectedCat === tab.id ? 'is-active' : ''}`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
-      {/* Category Filter Row */}
-      <div className="flex flex-wrap gap-1.5">
-        <button
-          type="button"
-          onClick={() => setSelectedCat('ALL')}
-          className="cel-btn px-3 py-1 text-xs font-extrabold"
-          style={{
-            backgroundColor:
-              selectedCat === 'ALL' ? 'var(--sticky-butter)' : 'var(--paper-soft)',
-          }}
-        >
-          Tất cả ({items.length})
-        </button>
-        {(
-          ['DRL', 'CHUYEN_DE', 'GIANG_VIEN', 'DEADLINE', 'LICH_THI', 'HOC_VU'] as ItemCategory[]
-        ).map((cat) => (
-          <button
-            key={cat}
-            type="button"
-            onClick={() => setSelectedCat(cat)}
-            className="cel-btn px-3 py-1 text-xs font-extrabold"
-            style={{
-              backgroundColor:
-                selectedCat === cat ? 'var(--sticky-butter)' : 'var(--paper-soft)',
-            }}
+          <select
+            aria-label="Lọc theo cơ sở"
+            value={selectedCampus}
+            onChange={(e) => setSelectedCampus(e.target.value as CampusCode | 'ALL')}
+            className="px-input text-[13px] font-semibold py-1.5"
           >
-            {CATEGORY_LABELS_VI[cat]}
-          </button>
-        ))}
+            <option value="ALL">Mọi cơ sở</option>
+            <option value="CS1">CS1 · Nguyễn Văn Cừ</option>
+            <option value="CS2">CS2 · Linh Trung</option>
+            <option value="ONLINE">Trực tuyến</option>
+          </select>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
-        <div
-          className="p-8 rounded-2xl border-2 border-dashed border-[var(--ink-outline)] text-center"
-          style={{ backgroundColor: 'var(--paper-soft)' }}
-        >
-          <p className="font-display text-lg font-bold">Chưa có tin nào trong mục này</p>
-          <p className="text-xs opacity-75 mt-1">
-            Thử bấm "Đồng bộ ngay" hoặc thả file PDF/DOCX/XLSX vào bàn học để app tự phân loại.
+        <div className="py-12 text-center text-[14px] text-[var(--ink-muted)]">
+          <p className="font-semibold text-[var(--ink-outline)]">
+            Không có thông báo nào khớp bộ lọc hiện tại
+          </p>
+          <p className="mt-1 text-[13px]">
+            Thử chọn lại &ldquo;Tất cả&rdquo; hoặc bấm Đồng bộ trên thanh công cụ.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {filtered.map((item) => {
             const targetDate = (
               item.deadlineAt ??
@@ -115,116 +100,91 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
             ).slice(0, 10);
             const isExpanded = expandedId === item.id;
             return (
-              <div
+              <article
                 key={item.id}
-                className="p-3.5 rounded-2xl border-2 border-[var(--ink-outline)] flex flex-col justify-between gap-2.5"
+                className="p-4 rounded-[4px] border border-[var(--line-subtle)] flex flex-col justify-between gap-3"
                 style={{
                   backgroundColor: item.isRead
                     ? 'var(--paper-soft)'
                     : 'var(--paper-cream)',
+                  opacity: item.isRead ? 0.8 : 1,
                 }}
               >
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="sticker-chip font-extrabold">
-                      {CATEGORY_LABELS_VI[item.category]} • {item.source}
-                    </span>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onTogglePin(item.id)}
-                        className="p-1 rounded-lg border border-[var(--ink-outline)] bg-[var(--paper-cream)] cursor-pointer"
-                        title="Ghim tin"
-                      >
-                        <Bookmark
-                          className="w-3.5 h-3.5"
-                          fill={item.isPinned ? '#ffb703' : 'none'}
-                        />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onMarkRead(item.id, !item.isRead)}
-                        className="p-1 rounded-lg border border-[var(--ink-outline)] bg-[var(--paper-cream)] cursor-pointer"
-                        title="Đánh dấu đã đọc"
-                      >
-                        <CheckCircle2
-                          className="w-3.5 h-3.5"
-                          color={item.isRead ? '#2b8a3e' : '#546a73'}
-                        />
-                      </button>
-                    </div>
-                  </div>
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+                    {CATEGORY_LABELS_VI[item.category]} · {item.source} · {item.campus}
+                  </p>
 
-                  <h3 className="font-display text-base font-extrabold leading-snug">
+                  <h2 className="text-[15.5px] font-semibold leading-snug">
                     {item.title}
-                  </h3>
+                  </h2>
 
-                  <div
-                    className="p-2.5 rounded-xl border border-[var(--ink-outline)] text-xs font-semibold"
-                    style={{ backgroundColor: 'var(--sticky-butter)' }}
-                  >
+                  <p className="text-[14px] font-normal leading-relaxed">
                     {item.summary}
-                  </div>
+                  </p>
+
+                  {item.attachmentNames.length > 0 && (
+                    <p className="text-[12.5px] text-[var(--ink-muted)]">
+                      Đính kèm: {item.attachmentNames.join(', ')}
+                    </p>
+                  )}
 
                   {isExpanded && (
-                    <pre
-                      className="whitespace-pre-wrap font-sans text-xs p-2.5 rounded-xl border border-[var(--ink-outline)] max-h-48 overflow-y-auto"
-                      style={{ backgroundColor: 'var(--paper-soft)' }}
-                    >
+                    <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed p-3 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] max-h-48 overflow-y-auto mt-1">
                       {item.rawContent}
                     </pre>
                   )}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2 text-[11px] font-extrabold">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3 h-3" /> {item.campus}
-                    </span>
-                    {item.attachmentNames.length > 0 && (
-                      <span className="inline-flex items-center gap-1 opacity-75">
-                        <Paperclip className="w-3 h-3" />
-                        {item.attachmentNames.length} tệp
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedId(isExpanded ? null : item.id)
-                      }
-                      className="cel-btn px-2 py-1 text-[11px] font-bold"
-                      style={{ backgroundColor: 'var(--paper-soft)' }}
-                    >
-                      {isExpanded ? 'Thu gọn' : 'Xem gốc'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onJumpToDate(targetDate)}
-                      className="cel-btn px-2 py-1 text-[11px] font-bold"
-                      style={{ backgroundColor: 'var(--sticky-mint)' }}
-                    >
-                      📅 {targetDate}
-                    </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--line-subtle)] text-[12.5px]">
+                  <div className="flex items-center gap-3">
                     {item.registrationUrl && (
                       <button
                         type="button"
                         onClick={() => onOpenUrl(item.registrationUrl!)}
-                        className="cel-btn px-2 py-1 text-[11px] font-extrabold inline-flex items-center gap-1"
-                        style={{ backgroundColor: 'var(--sticky-peach)' }}
+                        className="px-btn px-btn-primary py-1 text-[12.5px]"
                       >
-                        <ExternalLink className="w-3 h-3" /> Form ĐK
+                        Mở form ĐK
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => onJumpToDate(targetDate)}
+                      className="font-semibold underline underline-offset-2 text-[var(--ink-outline)] cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      Lịch {targetDate}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-3 font-medium text-[var(--ink-muted)]">
+                    <button
+                      type="button"
+                      onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      {isExpanded ? 'Thu gọn' : 'Chi tiết'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onTogglePin(item.id)}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      {item.isPinned ? 'Bỏ ghim' : 'Ghim'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onMarkRead(item.id, !item.isRead)}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      {item.isRead ? 'Đã xem ✓' : 'Đã xem'}
+                    </button>
                   </div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
       )}
-    </div>
+    </section>
   );
 };

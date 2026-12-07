@@ -1,10 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  FileUp,
-  RefreshCw,
-  Search,
-  Sprout,
-} from 'lucide-react';
+import type { SecretUpdatePayload } from '../shared/preload-api';
 import type {
   AppSettings,
   CalendarDayCell,
@@ -14,7 +9,6 @@ import type {
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../shared/types';
-import type { SecretUpdatePayload } from '../shared/preload-api';
 import { AcademicSheetsView } from './components/AcademicSheetsView';
 import { CozyDeskLamp } from './components/CozyDeskLamp';
 import { DayCardStack } from './components/DayCardStack';
@@ -23,6 +17,7 @@ import {
   type CalendarFilterMode,
   LocketDeskCalendar,
 } from './components/LocketDeskCalendar';
+import { PixelDeskLogo, PixelSearchIcon } from './components/PixelSprites';
 import { SettingsNotebookView } from './components/SettingsNotebookView';
 import { SpotlightSearchModal } from './components/SpotlightSearchModal';
 import { getBridge } from './lib/bridge';
@@ -146,7 +141,7 @@ export const App: React.FC = () => {
   const handleIngestFiles = async (paths: string[]) => {
     const res = await bridge.ingestLocalFiles(paths);
     if (res.processed > 0) {
-      setToastBanner(`Đã tóm tắt & ghim ${res.processed} tài liệu lên bàn học!`);
+      setToastBanner(`Đã tóm tắt và ghim ${res.processed} tài liệu lên lịch.`);
       setTimeout(() => setToastBanner(''), 3500);
       await refreshAll();
     }
@@ -176,106 +171,77 @@ export const App: React.FC = () => {
       onDragLeave={() => setIsDraggingFile(false)}
       onDrop={(e) => void handleDrop(e)}
     >
-      <div className="max-w-[1360px] mx-auto flex flex-col gap-3">
-        {/* Top Study Desk Shelf */}
-        <header className="cel-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          {/* Student ID Badge + GPA Pill */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div
-              className="w-11 h-11 rounded-2xl border-2 border-[var(--ink-outline)] flex items-center justify-center shadow-[0_3px_0_var(--shadow-cel)]"
-              style={{ backgroundColor: 'var(--sticky-mint)' }}
-            >
-              <Sprout className="w-6 h-6 text-[#1e6b48]" />
+      <div className="max-w-[1340px] mx-auto flex flex-col gap-3.5">
+        {/* Single Unified Top Bar */}
+        <header className="px-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+          {/* Brand + Segmented Navigation */}
+          <div className="flex flex-wrap items-center gap-3.5">
+            <div className="flex items-center gap-2">
+              <PixelDeskLogo size={26} />
+              <span className="font-mono-px text-[16px] font-bold tracking-tight">
+                USTODATE
+              </span>
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-display text-2xl font-extrabold leading-none">
-                  USTODATE
-                </h1>
-                <span
-                  className="px-2 py-0.5 rounded-full border border-[var(--ink-outline)] text-[11px] font-extrabold"
-                  style={{ backgroundColor: 'var(--sticky-butter)' }}
+
+            <nav className="px-segment-group" aria-label="Điều hướng chính">
+              {(
+                [
+                  ['CALENDAR', 'Lịch'],
+                  ['FEED', unreadImportant > 0 ? `Hộp tin (${unreadImportant})` : 'Hộp tin'],
+                  ['ACADEMIC', 'Học vụ'],
+                  ['SETTINGS', 'Cài đặt'],
+                ] as Array<[DeskTab, string]>
+              ).map(([tabId, label]) => (
+                <button
+                  key={tabId}
+                  type="button"
+                  onClick={() => setActiveTab(tabId)}
+                  className={`px-segment-btn ${activeTab === tabId ? 'is-active' : ''}`}
                 >
-                  FIT@HCMUS
-                </span>
-              </div>
-              <p className="text-xs font-bold opacity-80 mt-0.5">
-                🎓 GPA: <strong>{transcript.gpa4.toFixed(2)}</strong>/4.0 ({transcript.gpa10.toFixed(2)}) • {transcript.totalCreditsEarned} TC • 🔔 {unreadImportant} tin mới
-              </p>
-            </div>
+                  {label}
+                </button>
+              ))}
+            </nav>
           </div>
 
-          {/* Smart Search Pill */}
+          {/* Inline Search Trigger */}
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="cel-btn flex-1 min-w-[230px] max-w-md px-3.5 py-2 flex items-center justify-between gap-2 text-xs font-bold"
-            style={{ backgroundColor: 'var(--paper-soft)' }}
+            className="flex-1 min-w-[220px] max-w-sm px-3 py-1.5 flex items-center justify-between gap-2 text-[13px] rounded-[5px] border-[1.5px] border-[var(--ink-outline)] bg-[var(--paper-soft)] text-[var(--ink-muted)] hover:bg-[var(--paper-hover)] cursor-pointer transition-colors"
           >
             <span className="inline-flex items-center gap-2 truncate">
-              <Search className="w-4 h-4 shrink-0" />
-              Tìm nhanh không dấu (drl, chuyên đề cs2, giảng viên...)
+              <PixelSearchIcon size={14} />
+              <span>Tìm nhanh không dấu...</span>
             </span>
-            <kbd className="px-1.5 py-0.5 rounded border border-[var(--ink-outline)] text-[10px] font-extrabold bg-[var(--sticky-butter)]">
+            <kbd className="font-mono-px text-[11px] font-semibold px-1.5 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-cream)] text-[var(--ink-outline)]">
               Ctrl+Shift+U
             </kbd>
           </button>
 
-          {/* Desk Props: Campus Switcher, File Drop, Sync, Lamp */}
-          <div className="flex flex-wrap items-center gap-2">
-            {settings && (
+          {/* Grouped Utility Controls + Pixel Lamp */}
+          <div className="flex items-center gap-2">
+            <div className="px-segment-group">
+              <button
+                type="button"
+                onClick={() => void handleIngestFiles([])}
+                className="px-segment-btn"
+                title="Chọn hoặc kéo thả file .pdf, .docx, .xlsx vào màn hình để tóm tắt"
+              >
+                + Tệp
+              </button>
               <button
                 type="button"
                 onClick={async () => {
-                  const order: AppSettings['preferredCampus'][] = ['CS2', 'CS1', 'BOTH'];
-                  const next =
-                    order[(order.indexOf(settings.preferredCampus) + 1) % order.length];
-                  const updated = await bridge.updateSettings({ preferredCampus: next });
-                  setSettings(updated);
+                  const st = await bridge.triggerSyncAll();
+                  setSyncStatus(st);
+                  await refreshAll();
                 }}
-                className="cel-btn px-2.5 py-1.5 text-xs font-extrabold"
-                style={{
-                  backgroundColor:
-                    settings.preferredCampus === 'CS1'
-                      ? 'var(--cs1-bg)'
-                      : settings.preferredCampus === 'CS2'
-                        ? 'var(--cs2-bg)'
-                        : 'var(--sticky-lavender)',
-                }}
-                title="Bấm để đổi cơ sở học chính"
+                className="px-segment-btn"
               >
-                📍 Ưu tiên:{' '}
-                {settings.preferredCampus === 'BOTH'
-                  ? 'CS1 & CS2'
-                  : settings.preferredCampus}
+                {syncStatus?.isSyncing ? 'Đang quét...' : 'Đồng bộ'}
               </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleIngestFiles([])}
-              className="cel-btn px-2.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1"
-              style={{ backgroundColor: 'var(--sticky-peach)' }}
-              title="Chọn hoặc kéo thả file .pdf, .docx, .xlsx vào bàn học để tóm tắt"
-            >
-              <FileUp className="w-3.5 h-3.5" /> Tóm tắt File
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                const st = await bridge.triggerSyncAll();
-                setSyncStatus(st);
-                await refreshAll();
-              }}
-              className="cel-btn px-2.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1"
-              style={{ backgroundColor: 'var(--sticky-mint)' }}
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${syncStatus?.isSyncing ? 'animate-spin' : ''}`}
-              />
-              {syncStatus?.isSyncing ? 'Đang quét...' : 'Đồng bộ'}
-            </button>
+            </div>
 
             <CozyDeskLamp
               mode={themeMode}
@@ -291,148 +257,122 @@ export const App: React.FC = () => {
         {/* Dropzone / Toast Feedback Banner */}
         {(isDraggingFile || toastBanner) && (
           <div
-            className="cel-card px-4 py-2.5 text-sm font-extrabold text-center"
+            className="px-panel px-4 py-2 text-[13.5px] font-medium text-center"
             style={{ backgroundColor: 'var(--sticky-butter)' }}
           >
             {isDraggingFile
-              ? '📎 Thả file PDF / Word / Excel vào đây để USTODATE tóm tắt và ghim lên lịch!'
-              : `✨ ${toastBanner}`}
+              ? 'Thả tệp PDF / Word / Excel vào đây để USTODATE tóm tắt và ghim lên lịch.'
+              : toastBanner}
           </div>
         )}
 
-        {/* Main Mint Study Desk Mat + Notebook Divider Tabs */}
-        <div>
-          {/* Notebook Divider Tabs */}
-          <nav className="flex flex-wrap gap-1.5 px-5">
-            {(
-              [
-                ['CALENDAR', '📅 Lịch Bàn Locket'],
-                ['FEED', `📬 Hộp Thư & Tin (${feedItems.length})`],
-                ['ACADEMIC', '🎓 Lịch Học • Lịch Thi • GPA'],
-                ['SETTINGS', '⚙️ Sổ Cài Đặt & Bộ Lọc'],
-              ] as Array<[DeskTab, string]>
-            ).map(([tabId, label]) => (
-              <button
-                key={tabId}
-                type="button"
-                onClick={() => setActiveTab(tabId)}
-                className={`notebook-tab font-display text-sm ${
-                  activeTab === tabId ? 'active' : ''
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-
-          {/* Desk Mat Surface */}
-          <main className="indie-desk-mat p-4 md:p-5">
-            {activeTab === 'CALENDAR' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                <div className="lg:col-span-7">
-                  <LocketDeskCalendar
-                    year={year}
-                    month1Based={month1Based}
-                    cells={cells}
-                    selectedDate={selectedDayCell?.date ?? selectedDate}
-                    filterMode={calendarFilter}
-                    onSelectDate={setSelectedDate}
-                    onPrevMonth={() => {
-                      if (month1Based === 1) {
-                        setYear((y) => y - 1);
-                        setMonth1Based(12);
-                      } else {
-                        setMonth1Based((m) => m - 1);
-                      }
-                    }}
-                    onNextMonth={() => {
-                      if (month1Based === 12) {
-                        setYear((y) => y + 1);
-                        setMonth1Based(1);
-                      } else {
-                        setMonth1Based((m) => m + 1);
-                      }
-                    }}
-                    onJumpToday={() => jumpToDate(todayDateStr())}
-                    onChangeFilter={setCalendarFilter}
-                  />
-                </div>
-
-                <div className="lg:col-span-5">
-                  <DayCardStack
-                    dayCell={selectedDayCell}
-                    onOpenUrl={(url) => void bridge.openExternalUrl(url)}
-                    onMarkRead={async (id, r) => {
-                      await bridge.markItemRead(id, r);
-                      await refreshAll();
-                    }}
-                    onTogglePin={async (id) => {
-                      await bridge.toggleItemPin(id);
-                      await refreshAll();
-                    }}
-                  />
-                </div>
+        {/* Main Pixel Desk Mat */}
+        <main className="px-desk-surface p-3.5 md:p-4">
+          {activeTab === 'CALENDAR' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-7">
+                <LocketDeskCalendar
+                  year={year}
+                  month1Based={month1Based}
+                  cells={cells}
+                  selectedDate={selectedDayCell?.date ?? selectedDate}
+                  filterMode={calendarFilter}
+                  onSelectDate={setSelectedDate}
+                  onPrevMonth={() => {
+                    if (month1Based === 1) {
+                      setYear((y) => y - 1);
+                      setMonth1Based(12);
+                    } else {
+                      setMonth1Based((m) => m - 1);
+                    }
+                  }}
+                  onNextMonth={() => {
+                    if (month1Based === 12) {
+                      setYear((y) => y + 1);
+                      setMonth1Based(1);
+                    } else {
+                      setMonth1Based((m) => m + 1);
+                    }
+                  }}
+                  onJumpToday={() => jumpToDate(todayDateStr())}
+                  onChangeFilter={setCalendarFilter}
+                />
               </div>
-            )}
 
-            {activeTab === 'FEED' && (
-              <FeedBoardView
-                items={feedItems}
-                onOpenUrl={(url) => void bridge.openExternalUrl(url)}
-                onMarkRead={async (id, r) => {
-                  await bridge.markItemRead(id, r);
-                  await refreshAll();
-                }}
-                onTogglePin={async (id) => {
-                  await bridge.toggleItemPin(id);
-                  await refreshAll();
-                }}
-                onJumpToDate={jumpToDate}
-              />
-            )}
+              <div className="lg:col-span-5">
+                <DayCardStack
+                  dayCell={selectedDayCell}
+                  onOpenUrl={(url) => void bridge.openExternalUrl(url)}
+                  onMarkRead={async (id, r) => {
+                    await bridge.markItemRead(id, r);
+                    await refreshAll();
+                  }}
+                  onTogglePin={async (id) => {
+                    await bridge.toggleItemPin(id);
+                    await refreshAll();
+                  }}
+                />
+              </div>
+            </div>
+          )}
 
-            {activeTab === 'ACADEMIC' && (
-              <AcademicSheetsView
-                classes={classes}
-                exams={exams}
-                transcript={transcript}
-                onSyncPortal={async () => {
-                  await bridge.openInteractiveAuth('PORTAL');
-                  await refreshAll();
-                }}
-              />
-            )}
+          {activeTab === 'FEED' && (
+            <FeedBoardView
+              items={feedItems}
+              onOpenUrl={(url) => void bridge.openExternalUrl(url)}
+              onMarkRead={async (id, r) => {
+                await bridge.markItemRead(id, r);
+                await refreshAll();
+              }}
+              onTogglePin={async (id) => {
+                await bridge.toggleItemPin(id);
+                await refreshAll();
+              }}
+              onJumpToDate={jumpToDate}
+            />
+          )}
 
-            {activeTab === 'SETTINGS' && settings && (
-              <SettingsNotebookView
-                settings={settings}
-                syncStatus={syncStatus}
-                onSaveSettings={async (patch) => {
-                  const updated = await bridge.updateSettings(patch);
-                  setSettings(updated);
-                }}
-                onSaveSecrets={async (payload: SecretUpdatePayload) => {
-                  const updated = await bridge.saveSecrets(payload);
-                  setSettings(updated);
-                }}
-                onToggleDemoData={async (enabled) => {
-                  const updated = await bridge.toggleDemoData(enabled);
-                  setSettings(updated);
-                  await refreshAll();
-                }}
-                onOpenAuth={async (channel) => {
-                  await bridge.openInteractiveAuth(channel);
-                  await refreshAll();
-                }}
-                onSyncAll={async () => {
-                  const st = await bridge.triggerSyncAll();
-                  setSyncStatus(st);
-                  await refreshAll();
-                }}
-              />
-            )}
-          </main>
-        </div>
+          {activeTab === 'ACADEMIC' && (
+            <AcademicSheetsView
+              classes={classes}
+              exams={exams}
+              transcript={transcript}
+              onSyncPortal={async () => {
+                await bridge.openInteractiveAuth('PORTAL');
+                await refreshAll();
+              }}
+            />
+          )}
+
+          {activeTab === 'SETTINGS' && settings && (
+            <SettingsNotebookView
+              settings={settings}
+              syncStatus={syncStatus}
+              onSaveSettings={async (patch) => {
+                const updated = await bridge.updateSettings(patch);
+                setSettings(updated);
+              }}
+              onSaveSecrets={async (payload: SecretUpdatePayload) => {
+                const updated = await bridge.saveSecrets(payload);
+                setSettings(updated);
+              }}
+              onToggleDemoData={async (enabled) => {
+                const updated = await bridge.toggleDemoData(enabled);
+                setSettings(updated);
+                await refreshAll();
+              }}
+              onOpenAuth={async (channel) => {
+                await bridge.openInteractiveAuth(channel);
+                await refreshAll();
+              }}
+              onSyncAll={async () => {
+                const st = await bridge.triggerSyncAll();
+                setSyncStatus(st);
+                await refreshAll();
+              }}
+            />
+          )}
+        </main>
       </div>
 
       <SpotlightSearchModal

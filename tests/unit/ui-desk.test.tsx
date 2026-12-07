@@ -4,16 +4,16 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { App } from '../../src/renderer/App';
 
-describe('USTODATE Indie Study Desk UI', () => {
-  it('renders Locket desk calendar, toggles Night Lamp mode, opens Smart Search, and switches tabs', async () => {
+describe('USTODATE Pixel Study Desk UI', () => {
+  it('renders unified top bar + calendar, toggles Night Lamp mode, opens Smart Search, and switches tabs', async () => {
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByText('USTODATE')).toBeInTheDocument();
-      expect(screen.getByText(/Lịch Bàn Locket/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Lịch' })).toBeInTheDocument();
     });
 
-    // Toggle Cozy Desk Lamp
+    // Toggle Pixel Desk Lamp
     const lampBtn = screen.getByRole('button', {
       name: /Chuyển chế độ Nắng sớm hoặc Đèn bàn đêm/i,
     });
@@ -22,8 +22,8 @@ describe('USTODATE Indie Study Desk UI', () => {
       expect(screen.getByText('Đèn đêm')).toBeInTheDocument();
     });
 
-    // Switch to GPA & Timetable tab
-    fireEvent.click(screen.getByText(/Lịch Học • Lịch Thi • GPA/i));
+    // Switch to Academic tab (Học vụ)
+    fireEvent.click(screen.getByRole('button', { name: 'Học vụ' }));
     await waitFor(() => {
       expect(screen.getByText(/Tổng kết Điểm/i)).toBeInTheDocument();
       expect(screen.getByText(/Thời khóa biểu tuần/i)).toBeInTheDocument();

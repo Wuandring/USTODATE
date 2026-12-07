@@ -1,13 +1,4 @@
 import React from 'react';
-import {
-  AlertTriangle,
-  Bookmark,
-  CheckCircle2,
-  ExternalLink,
-  MapPin,
-  Paperclip,
-  Sparkles,
-} from 'lucide-react';
 import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
 import type {
   CalendarDayCell,
@@ -25,46 +16,47 @@ interface DayCardStackProps {
 function formatViDateHeading(dateStr: string): string {
   const d = new Date(`${dateStr}T00:00:00`);
   if (Number.isNaN(d.getTime())) return dateStr;
-  const days = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  const days = [
+    'Chủ nhật',
+    'Thứ Hai',
+    'Thứ Ba',
+    'Thứ Tư',
+    'Thứ Năm',
+    'Thứ Sáu',
+    'Thứ Bảy',
+  ];
   return `${days[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')}/${String(
     d.getMonth() + 1,
   ).padStart(2, '0')}/${d.getFullYear()}`;
 }
 
-function CampusBadge({ campus, locationText }: { campus: CampusCode; locationText?: string }) {
-  const palette: Record<CampusCode, { bg: string; fg: string; label: string }> = {
-    CS1: { bg: 'var(--cs1-bg)', fg: 'var(--cs1-fg)', label: 'CS1 • Nguyễn Văn Cừ' },
-    CS2: { bg: 'var(--cs2-bg)', fg: 'var(--cs2-fg)', label: 'CS2 • Linh Trung' },
-    ONLINE: { bg: 'var(--online-bg)', fg: 'var(--online-fg)', label: 'Trực tuyến' },
-    UNKNOWN: { bg: 'var(--paper-soft)', fg: 'var(--ink-muted)', label: 'Chưa rõ cơ sở' },
-  };
-  const p = palette[campus];
-  return (
-    <span
-      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-extrabold border border-[var(--ink-outline)]"
-      style={{ backgroundColor: p.bg, color: p.fg }}
-      title={locationText}
-    >
-      <MapPin className="w-3 h-3" />
-      {locationText ? `${p.label} — ${locationText}` : p.label}
-    </span>
-  );
+function campusText(campus: CampusCode, locationText?: string): string {
+  const base =
+    campus === 'CS1'
+      ? 'CS1 Nguyễn Văn Cừ'
+      : campus === 'CS2'
+        ? 'CS2 Linh Trung'
+        : campus === 'ONLINE'
+          ? 'Trực tuyến'
+          : '';
+  if (locationText && base) return `${base} · ${locationText}`;
+  return locationText || base || 'Chưa rõ cơ sở';
 }
 
-function categoryBg(cat: UnifiedAcademicItem['category']): string {
+function categoryAccentColor(cat: UnifiedAcademicItem['category']): string {
   switch (cat) {
     case 'DRL':
-      return 'var(--sticky-butter)';
+      return '#E09F1F';
     case 'CHUYEN_DE':
-      return 'var(--sticky-lavender)';
+      return '#7B61FF';
     case 'DEADLINE':
-      return 'var(--sticky-peach)';
+      return '#E86A33';
     case 'LICH_THI':
-      return 'var(--sticky-berry)';
+      return '#D6336C';
     case 'GIANG_VIEN':
-      return 'var(--sticky-sky)';
+      return '#2B8A9E';
     default:
-      return 'var(--paper-soft)';
+      return '#40916C';
   }
 }
 
@@ -76,9 +68,11 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
 }) => {
   if (!dayCell) {
     return (
-      <div className="cel-card p-5 text-center">
-        <p className="font-display text-lg font-bold">Chọn một ô ngày trên lịch Locket nhé!</p>
-      </div>
+      <section className="px-panel p-5">
+        <p className="text-[14px] text-[var(--ink-muted)]">
+          Chọn một ngày trên lịch để xem chi tiết.
+        </p>
+      </section>
     );
   }
 
@@ -86,198 +80,161 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
     dayCell.classes.length + dayCell.exams.length + dayCell.items.length;
 
   return (
-    <div className="cel-card p-4 flex flex-col gap-3 max-h-[680px] overflow-y-auto">
+    <section className="px-panel p-4 md:p-5 flex flex-col gap-3.5 max-h-[660px] overflow-y-auto">
       {/* Header */}
-      <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-dashed border-[var(--desk-mat-stitch)]">
-        <div>
-          <p className="text-xs font-bold opacity-70">Xấp thẻ ngày</p>
-          <h3 className="font-display text-xl font-extrabold">
-            {formatViDateHeading(dayCell.date)}
-          </h3>
-        </div>
-        <span
-          className="px-2.5 py-1 rounded-full border-2 border-[var(--ink-outline)] text-xs font-extrabold"
-          style={{ backgroundColor: 'var(--sticky-mint)' }}
-        >
-          {totalCount} hoạt động
+      <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[var(--line-subtle)]">
+        <h2 className="text-[18px] font-bold">{formatViDateHeading(dayCell.date)}</h2>
+        <span className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
+          {totalCount} mục
         </span>
       </div>
 
-      {/* Campus Conflict Banner */}
+      {/* Campus Conflict Warning */}
       {dayCell.hasCampusConflict && (
-        <div className="washi-tape p-2.5 flex items-start gap-2 text-xs">
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-extrabold">Cảnh báo chạy cơ sở CS1 ↔ CS2!</p>
-            <p className="font-semibold opacity-95">
-              {dayCell.conflictDetail}
-            </p>
-          </div>
+        <div
+          className="p-3 rounded-[4px] border-l-4 text-[13.5px]"
+          style={{
+            backgroundColor: 'var(--conflict-bg)',
+            borderColor: 'var(--conflict-border)',
+            color: 'var(--conflict-fg)',
+          }}
+        >
+          <p className="font-semibold">Lưu ý chạy cơ sở CS1 ↔ CS2</p>
+          <p className="mt-0.5 text-[13px] opacity-95">{dayCell.conflictDetail}</p>
         </div>
       )}
 
       {totalCount === 0 && (
-        <div
-          className="p-6 rounded-2xl border-2 border-dashed border-[var(--ink-outline)] text-center"
-          style={{ backgroundColor: 'var(--paper-soft)' }}
-        >
-          <p className="text-2xl mb-1">🍵</p>
-          <p className="font-display text-base font-bold">
-            Ngày này trống lịch — chill hoặc tự học thôi!
+        <div className="py-10 text-center text-[14px] text-[var(--ink-muted)]">
+          <p className="font-semibold text-[var(--ink-outline)]">
+            Ngày này chưa có lịch hoặc thông báo nào
           </p>
-          <p className="text-xs opacity-75 mt-1">
-            Bạn có thể thả file PDF/Word/Excel thông báo vào bàn học để app tự ghim lên ngày này.
+          <p className="mt-1 text-[13px]">
+            Bạn có thể kéo thả file PDF, Word hoặc Excel vào bàn học để tóm tắt và ghim lên lịch.
           </p>
         </div>
       )}
 
-      {/* Exams on this day */}
+      {/* Exams */}
       {dayCell.exams.map((ex) => (
-        <div
+        <article
           key={ex.id}
-          className="p-3 rounded-2xl border-2 border-[var(--ink-outline)]"
-          style={{ backgroundColor: 'var(--sticky-berry)' }}
+          className="p-3.5 rounded-[4px] border border-[var(--line-subtle)]"
+          style={{
+            backgroundColor: 'var(--paper-soft)',
+            borderLeft: '4px solid #D6336C',
+          }}
         >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="sticker-chip font-extrabold">
-              📝 Thi {ex.examType === 'GIUA_KY' ? 'Giữa kỳ' : 'Cuối kỳ'}
-            </span>
-            <span className="text-xs font-extrabold">
-              ⏰ {ex.startTime} ({ex.durationMinutes ?? 90} phút)
-            </span>
-          </div>
-          <p className="font-display text-base font-extrabold">
-            {ex.courseCode} — {ex.courseName}
+          <p className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
+            Thi {ex.examType === 'GIUA_KY' ? 'giữa kỳ' : 'cuối kỳ'} · {ex.startTime} (
+            {ex.durationMinutes ?? 90} phút) · Phòng {ex.room} ({ex.campus})
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-            <CampusBadge campus={ex.campus} locationText={`Phòng ${ex.room}`} />
-          </div>
+          <h3 className="text-[15.5px] font-semibold mt-1">
+            {ex.courseCode} — {ex.courseName}
+          </h3>
           {ex.notes && (
-            <p className="mt-2 text-xs font-semibold bg-[var(--paper-cream)] rounded-lg p-2 border border-[var(--ink-outline)]">
-              💡 {ex.notes}
+            <p className="mt-1.5 text-[13.5px] text-[var(--ink-muted)]">
+              Ghi chú: {ex.notes}
             </p>
           )}
-        </div>
+        </article>
       ))}
 
-      {/* Weekly Classes on this day */}
+      {/* Classes */}
       {dayCell.classes.map((cls) => (
-        <div
+        <article
           key={cls.id}
-          className="p-3 rounded-2xl border-2 border-[var(--ink-outline)]"
-          style={{ backgroundColor: 'var(--sticky-mint)' }}
+          className="p-3.5 rounded-[4px] border border-[var(--line-subtle)]"
+          style={{
+            backgroundColor: 'var(--paper-soft)',
+            borderLeft: '4px solid #40916C',
+          }}
         >
-          <div className="flex items-center justify-between gap-2 mb-1">
-            <span className="sticker-chip font-extrabold">
-              📚 Tiết {cls.startPeriod}–{cls.endPeriod}
-            </span>
-            <span className="text-xs font-extrabold">
-              {cls.startTime} – {cls.endTime}
-            </span>
-          </div>
-          <p className="font-display text-base font-extrabold">
-            {cls.courseCode} — {cls.courseName}
+          <p className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
+            Tiết {cls.startPeriod}–{cls.endPeriod} ({cls.startTime} – {cls.endTime}) · Phòng{' '}
+            {cls.room} ({cls.campus})
           </p>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
-            <CampusBadge campus={cls.campus} locationText={`Phòng ${cls.room}`} />
-            {cls.lecturer && (
-              <span className="font-bold opacity-80">👩‍🏫 {cls.lecturer}</span>
-            )}
-          </div>
-        </div>
+          <h3 className="text-[15.5px] font-semibold mt-1">
+            {cls.courseCode} — {cls.courseName}
+          </h3>
+          {cls.lecturer && (
+            <p className="mt-1 text-[13px] text-[var(--ink-muted)]">
+              Giảng viên: {cls.lecturer}
+            </p>
+          )}
+        </article>
       ))}
 
-      {/* Academic Items (DRL, Seminars, Deadlines, Lecturer Emails, FB Posts) */}
+      {/* Announcements / Mail / Seminars / Deadlines */}
       {dayCell.items.map((item) => (
-        <div
+        <article
           key={item.id}
-          className="p-3 rounded-2xl border-2 border-[var(--ink-outline)] flex flex-col gap-2"
-          style={{ backgroundColor: categoryBg(item.category) }}
+          className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-2"
+          style={{
+            backgroundColor: 'var(--paper-soft)',
+            borderLeft: `4px solid ${categoryAccentColor(item.category)}`,
+          }}
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="sticker-chip font-extrabold">
-              {CATEGORY_LABELS_VI[item.category]} • {item.source}
-            </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onTogglePin(item.id)}
-                title={item.isPinned ? 'Bỏ ghim' : 'Ghim lại'}
-                className="p-1 rounded-lg border border-[var(--ink-outline)] bg-[var(--paper-cream)] cursor-pointer"
-              >
-                <Bookmark
-                  className="w-3.5 h-3.5"
-                  fill={item.isPinned ? '#ffb703' : 'none'}
-                />
-              </button>
-              <button
-                type="button"
-                onClick={() => onMarkRead(item.id, !item.isRead)}
-                title={item.isRead ? 'Đánh dấu chưa đọc' : 'Đánh dấu đã xem'}
-                className="p-1 rounded-lg border border-[var(--ink-outline)] bg-[var(--paper-cream)] cursor-pointer"
-              >
-                <CheckCircle2
-                  className="w-3.5 h-3.5"
-                  color={item.isRead ? '#2b8a3e' : '#546a73'}
-                />
-              </button>
-            </div>
-          </div>
+          {/* Quiet Metadata Line */}
+          <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
+            {CATEGORY_LABELS_VI[item.category]} · {item.source} ·{' '}
+            {campusText(item.campus, item.locationText)}
+          </p>
 
-          <h4 className="font-display text-base font-extrabold leading-snug">
-            {item.title}
-          </h4>
+          {/* Clean SemiBold Title */}
+          <h3 className="text-[15.5px] font-semibold leading-snug">{item.title}</h3>
 
-          {/* Sticky-note AI Summary */}
-          <div
-            className="p-2.5 rounded-xl border border-[var(--ink-outline)] text-xs leading-relaxed"
-            style={{ backgroundColor: 'var(--paper-cream)' }}
-          >
-            <div className="flex items-center justify-between gap-2 mb-1 font-extrabold text-[11px]">
-              <span className="inline-flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5 text-[#f59f00]" />
-                {item.summarizedBy === 'GEMINI'
-                  ? 'Tóm tắt ngữ nghĩa AI'
-                  : 'Tóm tắt nhanh cục bộ'}
-              </span>
-              {item.attachmentNames.length > 0 && (
-                <span className="inline-flex items-center gap-1 opacity-80">
-                  <Paperclip className="w-3 h-3" />
-                  {item.attachmentNames[0]}
-                </span>
-              )}
-            </div>
-            <p className="font-semibold">{item.summary}</p>
-          </div>
+          {/* Comfortable 14px Regular Summary Paragraph */}
+          <p className="text-[14px] font-normal leading-relaxed">{item.summary}</p>
 
-          {/* Campus + Action buttons */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <CampusBadge campus={item.campus} locationText={item.locationText} />
-            <div className="flex items-center gap-1.5">
+          {item.attachmentNames.length > 0 && (
+            <p className="text-[12.5px] text-[var(--ink-muted)]">
+              Đính kèm: {item.attachmentNames.join(', ')}
+            </p>
+          )}
+
+          {/* Minimal Grouped Action Row */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--line-subtle)]">
+            <div className="flex items-center gap-3">
               {item.registrationUrl && (
                 <button
                   type="button"
                   onClick={() => onOpenUrl(item.registrationUrl!)}
-                  className="cel-btn px-2.5 py-1 text-xs font-extrabold inline-flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--sticky-mint)' }}
+                  className="px-btn px-btn-primary py-1 text-[12.5px]"
                 >
-                  🔗 Mở Form ĐK
+                  Mở form đăng ký
                 </button>
               )}
               {item.sourceUrl && (
                 <button
                   type="button"
                   onClick={() => onOpenUrl(item.sourceUrl!)}
-                  className="cel-btn px-2 py-1 text-xs font-bold inline-flex items-center gap-1"
-                  style={{ backgroundColor: 'var(--paper-cream)' }}
+                  className="text-[12.5px] font-semibold underline underline-offset-2 text-[var(--ink-outline)] cursor-pointer bg-transparent border-0 p-0"
                 >
-                  <ExternalLink className="w-3 h-3" /> Nguồn
+                  Xem nguồn
                 </button>
               )}
             </div>
+
+            <div className="flex items-center gap-3 text-[12.5px] font-medium text-[var(--ink-muted)]">
+              <button
+                type="button"
+                onClick={() => onTogglePin(item.id)}
+                className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+              >
+                {item.isPinned ? 'Bỏ ghim' : 'Ghim'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onMarkRead(item.id, !item.isRead)}
+                className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+              >
+                {item.isRead ? 'Đã xem ✓' : 'Đánh dấu đã xem'}
+              </button>
+            </div>
           </div>
-        </div>
+        </article>
       ))}
-    </div>
+    </section>
   );
 };
