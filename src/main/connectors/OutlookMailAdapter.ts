@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { basename, extname } from 'node:path';
 import { createRequire } from 'node:module';
+import { basename, extname } from 'node:path';
 import type { RawAcademicItem } from '../../shared/types';
 import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
@@ -15,32 +15,44 @@ export interface OutlookScrapedEmail {
   receivedAt: string;
 }
 
+function isOutlookMailUrl(url: string): boolean {
+  return /outlook\.(office\.com|office365\.com|cloud\.microsoft|live\.com)\/mail/i.test(
+    url,
+  );
+}
+
 /**
  * Adapter for HCMUS Student Outlook (@student.hcmus.edu.vn) via isolated
- * Microsoft 365 session ('persist:hcmus-outlook') supporting 2FA without
- * requiring university IT admin Azure app approval.
- * Also supports direct local drag-and-drop ingestion of .pdf/.docx/.xlsx/.eml files.
+ * Microsoft 365 session ('persist:hcmus-outlook') supporting 2FA across both
+ * outlook.office.com and outlook.cloud.microsoft, plus reading-pane inspection
+ * and direct .pdf/.docx/.xlsx/.eml file ingestion.
  */
 export class OutlookMailAdapter implements ISourceConnector {
   readonly source = 'OUTLOOK' as const;
   readonly label = 'Outlook Sinh viên (@student.hcmus.edu.vn)';
   private sessionActive = false;
 
-  constructor(private readonly pipeline: IngestionPipeline) {}
+  constructor(
+    private readonly pipeline: IngestionPipeline,
+    private readonly getPersistedSession: () => boolean = () => false,
+  ) {}
 
   isConfigured(): boolean {
-    return this.sessionActive;
+    return this.sessionActive || this.getPersistedSession();
   }
 
   async sync(): Promise<ConnectorSyncOutput> {
-    if (!this.sessionActive) {
+    if (!this.isConfigured()) {
       return {
         items: [],
         notes: 'Bấm "Đăng nhập Outlook" để đồng bộ hộp thư 2FA của trường',
       };
     }
 
-    // Attempt silent background OWA scrape using persisted Electron cookies
+    if (!process.versions.electron) {
+      return { items: [] };
+    }
+
     try {
       const electron = nodeRequire('electron') as typeof import('electron');
       if (!electron?.BrowserWindow) return { items: [] };
@@ -58,7 +70,7 @@ export class OutlookMailAdapter implements ISourceConnector {
 
       try {
         await hiddenWin.loadURL('https://outlook.office.com/mail/');
-        await new Promise((r) => setTimeout(r, 3500));
+        await new Promise((r) => setTimeout(r, 4000));
         const scraped = await this.scrapeVisibleInbox(hiddenWin);
         const items: RawAcademicItem[] = scraped.map((m) => ({
           externalId: m.externalId,
@@ -67,7 +79,7 @@ export class OutlookMailAdapter implements ISourceConnector {
           rawContent: m.bodyText,
           senderEmail: m.sender,
           publishedAt: m.receivedAt,
-          sourceUrl: 'https://outlook.office.com/mail/',
+          sourceUrl: hiddenWin.webContents.getURL() || 'https://outlook.office.com/mail/',
           tags: ['Outlook HCMUS'],
         }));
         return { items };
@@ -86,13 +98,13 @@ export class OutlookMailAdapter implements ISourceConnector {
       const rows = (await win.webContents.executeJavaScript(`
         (() => {
           const items = [];
-          const nodes = document.querySelectorAll('[role="option"], [data-convid]');
+          const nodes = document.querySelectorAll('[data-convid], [role="option"][aria-label]');
           nodes.forEach((el, idx) => {
-            if (idx >= 20) return;
+            if (idx >= 25) return;
             const aria = el.getAttribute('aria-label') || el.innerText || '';
-            const lines = aria.split('\\n').map(s => s.trim()).filter(Boolean);
-            const subject = lines[1] || lines[0] || '';
+            const lines = aria.split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
             const sender = lines[0] || '';
+            const subject = lines[1] || lines[0] || '';
             const preview = lines.slice(2).join(' ');
             const convId = el.getAttribute('data-convid') || ('owa-' + idx + '-' + subject.slice(0, 24));
             if (subject.length > 3) {
@@ -105,6 +117,38 @@ export class OutlookMailAdapter implements ISourceConnector {
               });
             }
           });
+
+          // If an email is currently open in the reading pane, enrich or append its full body + links
+          const bodyPane = document.querySelector(
+            '[data-app-section="MailReadCompose"] [role="document"], #UniqueMessageBody, [aria-label*="Nội dung thư"], [aria-label*="Message body"]'
+          );
+          if (bodyPane) {
+            const fullText = (bodyPane.innerText || '').trim();
+            const links = Array.from(bodyPane.querySelectorAll('a[href]'))
+              .map(a => a.href)
+              .filter(h => /^https?:/i.test(h))
+              .slice(0, 8)
+              .join('\\n');
+            const heading =
+              document.querySelector('[role="main"] h1, [role="main"] [role="heading"]')?.textContent?.trim() ||
+              '';
+            const mergedBody = links ? fullText + '\\n\\nLinks:\\n' + links : fullText;
+            if (fullText.length > 20) {
+              const matched = items.find(i => heading && (i.subject.includes(heading) || heading.includes(i.subject)));
+              if (matched) {
+                matched.bodyText = mergedBody.slice(0, 6000);
+              } else if (heading) {
+                items.unshift({
+                  externalId: 'owa-open-' + heading.slice(0, 30),
+                  subject: heading,
+                  sender: 'outlook@hcmus.edu.vn',
+                  bodyText: mergedBody.slice(0, 6000),
+                  receivedAt: new Date().toISOString()
+                });
+              }
+            }
+          }
+
           return items;
         })();
       `)) as OutlookScrapedEmail[];
@@ -116,7 +160,7 @@ export class OutlookMailAdapter implements ISourceConnector {
 
   async openInteractiveOutlookWindow(
     onSynced?: (count: number) => void,
-  ): Promise<{ syncedCount: number; message: string }> {
+  ): Promise<{ syncedCount: number; ok: boolean; message: string }> {
     const electron = nodeRequire('electron') as typeof import('electron');
     const win = new electron.BrowserWindow({
       width: 1180,
@@ -133,14 +177,17 @@ export class OutlookMailAdapter implements ISourceConnector {
 
     return new Promise((resolve) => {
       let totalSynced = 0;
+      let loggedInMailView = false;
 
       const scan = async () => {
         if (win.isDestroyed()) return;
         const url = win.webContents.getURL();
-        if (!url.includes('outlook.office')) return;
+        if (!isOutlookMailUrl(url)) return;
+
         const emails = await this.scrapeVisibleInbox(win);
         if (emails.length > 0) {
           this.sessionActive = true;
+          loggedInMailView = true;
           for (const mail of emails) {
             const ctx = await this.pipeline.ingest({
               externalId: mail.externalId,
@@ -149,28 +196,42 @@ export class OutlookMailAdapter implements ISourceConnector {
               rawContent: mail.bodyText,
               senderEmail: mail.sender,
               publishedAt: mail.receivedAt,
-              sourceUrl: 'https://outlook.office.com/mail/',
+              sourceUrl: url,
               tags: ['Outlook HCMUS'],
             });
             if (!ctx.shouldStop) totalSynced++;
           }
           onSynced?.(totalSynced);
+          if (!win.isDestroyed()) {
+            win.setTitle(
+              `✓ Đã đồng bộ Outlook (${totalSynced} email mới) — Mở thư cần đọc kỹ rồi đóng cửa sổ`,
+            );
+          }
         }
       };
 
       const timer = setInterval(() => {
         void scan();
-      }, 4500);
+      }, 3500);
 
       win.on('closed', () => {
         clearInterval(timer);
-        resolve({
-          syncedCount: totalSynced,
-          message:
-            totalSynced > 0
-              ? `Đã đọc và tóm tắt ${totalSynced} email từ Outlook.`
-              : 'Đã đóng cửa sổ Outlook.',
-        });
+        if (loggedInMailView) {
+          resolve({
+            ok: true,
+            syncedCount: totalSynced,
+            message:
+              totalSynced > 0
+                ? `Đã đồng bộ và tóm tắt ${totalSynced} email mới từ Outlook.`
+                : 'Đã kết nối Outlook (hộp thư không có thông báo mới phù hợp bộ lọc).',
+          });
+        } else {
+          resolve({
+            ok: false,
+            syncedCount: 0,
+            message: 'Chưa vào tới hộp thư Outlook (@student.hcmus.edu.vn).',
+          });
+        }
       });
     });
   }

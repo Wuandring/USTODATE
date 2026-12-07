@@ -101,13 +101,29 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     vault,
     () => getCurrentSettings().moodleUsername,
     undefined,
-    () => Boolean(getCurrentSettings().enableFitMoodle || vault.hasSecret('moodleToken')),
+    () =>
+      Boolean(
+        getCurrentSettings().enableFitMoodle ||
+          vault.hasSecret('moodleToken') ||
+          getCurrentSettings().fitMoodleSessionConnected ||
+          getCurrentSettings().fitMoodleIcsUrl,
+      ),
+    () => ({
+      icsUrl: getCurrentSettings().fitMoodleIcsUrl,
+      sessionConnected: getCurrentSettings().fitMoodleSessionConnected,
+    }),
   );
   const webFeeds = new HcmusWebFeedAdapter(() =>
     Boolean(getCurrentSettings().enableFitMoodle),
   );
-  const portalAdapter = new HcmusPortalAdapter(repo);
-  const outlookAdapter = new OutlookMailAdapter(pipeline);
+  const portalAdapter = new HcmusPortalAdapter(
+    repo,
+    () => Boolean(getCurrentSettings().portalSessionConnected),
+  );
+  const outlookAdapter = new OutlookMailAdapter(
+    pipeline,
+    () => Boolean(getCurrentSettings().outlookSessionConnected),
+  );
 
   const bridge = new FbExtensionBridgeAdapter(
     pipeline,
@@ -360,14 +376,34 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(
     IPC_CHANNELS.OPEN_INTERACTIVE_AUTH,
-    async (_e, channel: 'MOODLE' | 'PORTAL' | 'OUTLOOK') => {
+    async (_e, channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK') => {
       if (channel === 'MOODLE') {
         const res = await services.hcmusMoodle.openInteractiveMoodleWindow(
           services.pipeline,
-          (connected) => {
+          (connected, discoveredIcsUrl) => {
             services.repo.saveSettings({
               ...services.getCurrentSettings(),
               moodleSessionConnected: connected,
+              ...(discoveredIcsUrl ? { generalMoodleIcsUrl: discoveredIcsUrl } : {}),
+            });
+          },
+        );
+        services.eventBus.emit('TRANSCRIPT_UPDATED', {
+          gpa4: services.repo.getTranscriptOverview().gpa4,
+          gpa10: services.repo.getTranscriptOverview().gpa10,
+          creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+        });
+        return { ok: res.ok, message: res.message };
+      }
+      if (channel === 'FIT_MOODLE') {
+        const res = await services.fitMoodle.openInteractiveFitMoodleWindow(
+          services.pipeline,
+          (connected, discoveredIcsUrl) => {
+            services.repo.saveSettings({
+              ...services.getCurrentSettings(),
+              enableFitMoodle: true,
+              fitMoodleSessionConnected: connected,
+              ...(discoveredIcsUrl ? { fitMoodleIcsUrl: discoveredIcsUrl } : {}),
             });
           },
         );
@@ -379,17 +415,39 @@ app.whenReady().then(async () => {
         return { ok: res.ok, message: res.message };
       }
       if (channel === 'PORTAL') {
-        const res = await services.portalAdapter.openInteractivePortalWindow(() => {
-          services.eventBus.emit('TRANSCRIPT_UPDATED', {
-            gpa4: services.repo.getTranscriptOverview().gpa4,
-            gpa10: services.repo.getTranscriptOverview().gpa10,
-            creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
-          });
-        });
+        const res = await services.portalAdapter.openInteractivePortalWindow(
+          () => {
+            services.repo.saveSettings({
+              ...services.getCurrentSettings(),
+              portalSessionConnected: true,
+            });
+            services.eventBus.emit('TRANSCRIPT_UPDATED', {
+              gpa4: services.repo.getTranscriptOverview().gpa4,
+              gpa10: services.repo.getTranscriptOverview().gpa10,
+              creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+            });
+          },
+          services.pipeline,
+        );
         return { ok: res.synced, message: res.message };
       }
-      const res = await services.outlookAdapter.openInteractiveOutlookWindow();
-      return { ok: res.syncedCount > 0, message: res.message };
+      const res = await services.outlookAdapter.openInteractiveOutlookWindow(
+        (count) => {
+          if (count > 0) {
+            services.repo.saveSettings({
+              ...services.getCurrentSettings(),
+              outlookSessionConnected: true,
+            });
+          }
+        },
+      );
+      if (res.ok) {
+        services.repo.saveSettings({
+          ...services.getCurrentSettings(),
+          outlookSessionConnected: true,
+        });
+      }
+      return { ok: res.ok, message: res.message };
     },
   );
 

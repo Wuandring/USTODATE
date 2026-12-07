@@ -3,7 +3,9 @@ import { resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { RawAcademicItem } from '../../shared/types';
+import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { SecureCredentialStore } from '../storage/SecureCredentialStore';
+import { HcmusMoodleAdapter } from './HcmusMoodleAdapter';
 import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
 
 export interface FitMoodleAuthConfig {
@@ -11,6 +13,8 @@ export interface FitMoodleAuthConfig {
   cookie?: string;
   username?: string;
   password?: string;
+  icsUrl?: string;
+  sessionConnected?: boolean;
   baseUrl?: string;
 }
 
@@ -42,14 +46,15 @@ function extractMcpText(result: unknown): string {
 }
 
 /**
- * Adapter around pnthuc/fit-hcmus-mcp using @modelcontextprotocol/sdk stdio transport.
- * Spawns the MCP server only for the duration of a sync tick and closes it in `finally`
- * so idle memory stays near 0 MB.
+ * Adapter around pnthuc/fit-hcmus-mcp + companion browser/iCal delegate
+ * ('persist:hcmus-moodle-fit') so FIT students never get blocked by
+ * `core_webservice_get_site_info` `accessexception` restrictions.
  */
 export class FitMoodleMcpAdapter implements ISourceConnector {
   readonly source = 'FIT_MOODLE' as const;
   readonly label = 'Moodle Khoa CNTT (tùy chọn)';
   private readonly serverEntryPath: string;
+  private readonly webDelegate: HcmusMoodleAdapter;
 
   constructor(
     private readonly getAuthConfig: () => FitMoodleAuthConfig,
@@ -57,6 +62,22 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     private readonly isEnabled: () => boolean = () => true,
   ) {
     this.serverEntryPath = serverEntryPath ?? resolveDefaultMcpEntry();
+    this.webDelegate = new HcmusMoodleAdapter(
+      () => {
+        const a = this.getAuthConfig();
+        return {
+          baseUrl: a.baseUrl ?? 'https://courses.fit.hcmus.edu.vn',
+          icsUrl: a.icsUrl,
+          sessionConnected: a.sessionConnected,
+        };
+      },
+      fetch,
+      {
+        source: 'FIT_MOODLE',
+        label: this.label,
+        partition: 'persist:hcmus-moodle-fit',
+      },
+    );
   }
 
   static fromCredentialStore(
@@ -64,15 +85,21 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     getUsername: () => string | undefined,
     serverEntryPath?: string,
     isEnabled: () => boolean = () => true,
+    getExtras: () => { icsUrl?: string; sessionConnected?: boolean } = () => ({}),
   ): FitMoodleMcpAdapter {
     return new FitMoodleMcpAdapter(
-      () => ({
-        token: store.getSecret('moodleToken'),
-        cookie: store.getSecret('moodleCookie'),
-        username: getUsername(),
-        password: store.getSecret('moodlePassword'),
-        baseUrl: 'https://courses.fit.hcmus.edu.vn',
-      }),
+      () => {
+        const extras = getExtras();
+        return {
+          token: store.getSecret('moodleToken'),
+          cookie: store.getSecret('moodleCookie'),
+          username: getUsername(),
+          password: store.getSecret('moodlePassword'),
+          icsUrl: extras.icsUrl,
+          sessionConnected: extras.sessionConnected,
+          baseUrl: 'https://courses.fit.hcmus.edu.vn',
+        };
+      },
       serverEntryPath,
       isEnabled,
     );
@@ -82,7 +109,17 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     if (!this.isEnabled()) return false;
     const auth = this.getAuthConfig();
     return Boolean(
-      auth.token || auth.cookie || (auth.username && auth.password),
+      auth.sessionConnected ||
+        auth.icsUrl?.trim() ||
+        auth.token?.trim() ||
+        auth.cookie?.trim() ||
+        (auth.username && auth.password),
+    );
+  }
+
+  private hasMcpCredentials(auth: FitMoodleAuthConfig): boolean {
+    return Boolean(
+      auth.token?.trim() || auth.cookie?.trim() || (auth.username && auth.password),
     );
   }
 
@@ -97,7 +134,6 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     if (auth.username) env.FIT_MOODLE_USERNAME = auth.username;
     if (auth.password) env.FIT_MOODLE_PASSWORD = auth.password;
 
-    // If running inside Electron, ELECTRON_RUN_AS_NODE lets Electron binary act as Node
     const isElectronRuntime = Boolean(process.versions.electron);
     if (isElectronRuntime) {
       env.ELECTRON_RUN_AS_NODE = '1';
@@ -130,14 +166,33 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     }
   }
 
+  async openInteractiveFitMoodleWindow(
+    pipeline: IngestionPipeline,
+    onSessionSaved?: (connected: boolean, discoveredIcsUrl?: string) => void,
+  ): Promise<{ ok: boolean; message: string; discoveredIcsUrl?: string }> {
+    return this.webDelegate.openInteractiveMoodleWindow(pipeline, onSessionSaved);
+  }
+
   async testConnection(): Promise<{ ok: boolean; message: string }> {
-    if (!this.isConfigured()) {
+    const auth = this.getAuthConfig();
+
+    if (auth.icsUrl?.trim()) {
+      return this.webDelegate.testConnection();
+    }
+
+    if (!this.hasMcpCredentials(auth)) {
+      if (auth.sessionConnected) {
+        return {
+          ok: true,
+          message: 'Phiên đăng nhập trình duyệt FIT Moodle đang hoạt động.',
+        };
+      }
       return {
         ok: false,
-        message: 'Chưa có Security Key (wstoken) hoặc tài khoản FIT Moodle.',
+        message: 'Hãy bấm Đăng nhập FIT Moodle hoặc dán link lịch .ics.',
       };
     }
-    const auth = this.getAuthConfig();
+
     const transport = this.createTransport(auth);
     const client = new Client(
       { name: 'ustodate-mcp-test', version: '1.0.0' },
@@ -147,11 +202,49 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
       await client.connect(transport);
       const res = await client.callTool({ name: 'fit_auth_status', arguments: {} });
       const text = extractMcpText(res);
-      if (res.isError) {
-        return { ok: false, message: text || 'Token hoặc mật khẩu không hợp lệ.' };
+      if (!res.isError) {
+        const firstLine =
+          text.split('\n').find((l) => l.trim().length > 0) ??
+          'Đã kết nối FIT@HCMUS Moodle.';
+        return { ok: true, message: firstLine.replace(/^#+\s*/, '') };
       }
-      const firstLine = text.split('\n').find((l) => l.trim().length > 0) ?? 'Đã kết nối FIT@HCMUS Moodle.';
-      return { ok: true, message: firstLine.replace(/^#+\s*/, '') };
+
+      // If core_webservice_get_site_info returns accessexception, test course/calendar calls directly
+      if (/accessexception/i.test(text)) {
+        const [assignProbe, calProbe] = await Promise.all([
+          this.callWsJson<{ courses?: unknown[] }>(
+            client,
+            'mod_assign_get_assignments',
+            {},
+          ),
+          this.callWsJson<{ events?: unknown[] }>(
+            client,
+            'core_calendar_get_action_events_by_timesort',
+            { limitnum: 5 },
+          ),
+        ]);
+        if (assignProbe?.courses || calProbe?.events) {
+          return {
+            ok: true,
+            message: 'Đã kết nối FIT Moodle (chế độ đọc bài tập & lịch).',
+          };
+        }
+
+        if (auth.sessionConnected) {
+          return {
+            ok: true,
+            message: 'Đang dùng phiên đăng nhập trình duyệt FIT Moodle.',
+          };
+        }
+
+        return {
+          ok: false,
+          message:
+            'Mã Token bị Moodle FIT chặn quyền (accessexception — thường do copy nhầm mã RSS hoặc server khóa token). Hãy bấm "Đăng nhập FIT Moodle" ngay bên trên để kết nối trực tiếp không cần mã!',
+        };
+      }
+
+      return { ok: false, message: text || 'Token hoặc mật khẩu không hợp lệ.' };
     } catch (err) {
       return {
         ok: false,
@@ -182,152 +275,178 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
 
   async sync(): Promise<ConnectorSyncOutput> {
     if (!this.isConfigured()) {
-      return { items: [], notes: 'Chưa cấu hình token/tài khoản FIT Moodle' };
-    }
-    if (!existsSync(this.serverEntryPath)) {
-      throw new Error(`Không tìm thấy fit-hcmus-mcp tại ${this.serverEntryPath}`);
+      return { items: [], notes: 'Chưa cấu hình kết nối FIT Moodle' };
     }
 
     const auth = this.getAuthConfig();
-    const transport = this.createTransport(auth);
-    const client = new Client(
-      { name: 'ustodate-mcp-client', version: '1.0.0' },
-      { capabilities: {} },
-    );
-
     const items: RawAcademicItem[] = [];
+    const seenIds = new Set<string>();
     const baseUrl = auth.baseUrl ?? 'https://courses.fit.hcmus.edu.vn';
 
-    try {
-      await client.connect(transport);
+    if (this.hasMcpCredentials(auth) && existsSync(this.serverEntryPath)) {
+      const transport = this.createTransport(auth);
+      const client = new Client(
+        { name: 'ustodate-mcp-client', version: '1.0.0' },
+        { capabilities: {} },
+      );
 
-      // 1. Fetch assignments across all enrolled FIT courses
-      const assignRes = await this.callWsJson<{
-        courses?: Array<{
-          id: number;
-          fullname: string;
-          shortname: string;
-          assignments?: Array<{
+      try {
+        await client.connect(transport);
+
+        const assignRes = await this.callWsJson<{
+          courses?: Array<{
             id: number;
-            cmid: number;
-            name: string;
-            intro?: string;
-            duedate?: number;
-            timemodified?: number;
+            fullname: string;
+            shortname: string;
+            assignments?: Array<{
+              id: number;
+              cmid: number;
+              name: string;
+              intro?: string;
+              duedate?: number;
+              timemodified?: number;
+            }>;
           }>;
-        }>;
-      }>(client, 'mod_assign_get_assignments', {});
+        }>(client, 'mod_assign_get_assignments', {});
 
-      for (const course of assignRes?.courses ?? []) {
-        for (const a of course.assignments ?? []) {
-          const deadlineIso =
-            a.duedate && a.duedate > 0
-              ? new Date(a.duedate * 1000).toISOString()
-              : undefined;
-          const publishedIso = a.timemodified
-            ? new Date(a.timemodified * 1000).toISOString()
-            : new Date().toISOString();
+        for (const course of assignRes?.courses ?? []) {
+          for (const a of course.assignments ?? []) {
+            const extId = `fit-assign-${a.id}`;
+            if (seenIds.has(extId)) continue;
+            seenIds.add(extId);
 
+            const deadlineIso =
+              a.duedate && a.duedate > 0
+                ? new Date(a.duedate * 1000).toISOString()
+                : undefined;
+            const publishedIso = a.timemodified
+              ? new Date(a.timemodified * 1000).toISOString()
+              : new Date().toISOString();
+
+            items.push({
+              externalId: extId,
+              source: 'FIT_MOODLE',
+              title: `[${course.shortname}] ${a.name}`,
+              rawContent:
+                (a.intro ?? '')
+                  .replace(/<[^>]+>/g, ' ')
+                  .replace(/\s+/g, ' ')
+                  .trim() || `Bài tập môn ${course.fullname}`,
+              courseCode: course.shortname,
+              publishedAt: publishedIso,
+              deadlineAt: deadlineIso,
+              sourceUrl: `${baseUrl}/mod/assign/view.php?id=${a.cmid}`,
+              preDetectedCategory: 'DEADLINE',
+              tags: ['Moodle Khoa CNTT', course.shortname],
+            });
+          }
+        }
+
+        const nowSec = Math.floor(Date.now() / 1000);
+        const eventsRes = await this.callWsJson<{
+          events?: Array<{
+            id: number;
+            name: string;
+            description?: string;
+            timesort?: number;
+            timestart?: number;
+            eventtype?: string;
+            url?: string;
+            course?: { fullname?: string; shortname?: string };
+          }>;
+        }>(client, 'core_calendar_get_action_events_by_timesort', {
+          timesortfrom: nowSec - 86400,
+          timesortto: nowSec + 45 * 86400,
+          limitnum: 30,
+        });
+
+        for (const ev of eventsRes?.events ?? []) {
+          const evType = (ev.eventtype ?? '').toLowerCase();
+          if (evType === 'open' || evType === 'gradingdue') continue;
+          const ts = ev.timesort || ev.timestart;
+          if (!ts) continue;
+          const extId = `fit-ev-${ev.id}`;
+          if (seenIds.has(extId)) continue;
+          seenIds.add(extId);
+
+          const iso = new Date(ts * 1000).toISOString();
+          const shortname = ev.course?.shortname;
           items.push({
-            externalId: `fit-assign-${a.id}`,
+            externalId: extId,
             source: 'FIT_MOODLE',
-            title: `[${course.shortname}] ${a.name}`,
-            rawContent: (a.intro ?? '')
+            title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
+            rawContent:
+              (ev.description ?? '')
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim() || ev.name,
+            courseCode: shortname,
+            publishedAt: iso,
+            deadlineAt: iso,
+            sourceUrl: ev.url ?? baseUrl,
+            preDetectedCategory: 'DEADLINE',
+            tags: ['Moodle Khoa CNTT', ...(shortname ? [shortname] : [])],
+          });
+        }
+
+        const siteInfo = await this.callWsJson<{ userid?: number }>(
+          client,
+          'core_webservice_get_site_info',
+          {},
+        );
+        if (siteInfo?.userid) {
+          const notifRes = await this.callWsJson<{
+            notifications?: Array<{
+              id: number;
+              subject?: string;
+              smallmessage?: string;
+              fullmessagehtml?: string;
+              timecreated: number;
+              contexturl?: string;
+            }>;
+          }>(client, 'message_popup_get_popup_notifications', {
+            useridto: siteInfo.userid,
+            limit: 15,
+            offset: 0,
+          });
+
+          for (const n of notifRes?.notifications ?? []) {
+            const extId = `fit-notif-${n.id}`;
+            if (seenIds.has(extId)) continue;
+            seenIds.add(extId);
+            const cleanBody = (n.fullmessagehtml ?? n.smallmessage ?? '')
               .replace(/<[^>]+>/g, ' ')
               .replace(/\s+/g, ' ')
-              .trim() || `Bài tập môn ${course.fullname}`,
-            courseCode: course.shortname,
-            publishedAt: publishedIso,
-            deadlineAt: deadlineIso,
-            sourceUrl: `${baseUrl}/mod/assign/view.php?id=${a.cmid}`,
-            preDetectedCategory: 'DEADLINE',
-            tags: ['FIT Moodle', course.shortname],
-          });
+              .trim();
+            items.push({
+              externalId: extId,
+              source: 'FIT_MOODLE',
+              title: n.subject || `Thông báo FIT Moodle #${n.id}`,
+              rawContent: cleanBody || n.subject || '',
+              publishedAt: new Date(n.timecreated * 1000).toISOString(),
+              sourceUrl: n.contexturl ?? baseUrl,
+              tags: ['Moodle Khoa CNTT', 'Thông báo'],
+            });
+          }
         }
+      } catch {
+        // Fallback smoothly to web/iCal delegate below if MCP fails
+      } finally {
+        await client.close().catch(() => {});
       }
-
-      // 2. Fetch upcoming timeline events (quizzes, etc.)
-      const nowSec = Math.floor(Date.now() / 1000);
-      const eventsRes = await this.callWsJson<{
-        events?: Array<{
-          id: number;
-          name: string;
-          description?: string;
-          timesort?: number;
-          timestart?: number;
-          url?: string;
-          course?: { fullname?: string; shortname?: string };
-        }>;
-      }>(client, 'core_calendar_get_action_events_by_timesort', {
-        timesortfrom: nowSec - 86400,
-        timesortto: nowSec + 45 * 86400,
-        limitnum: 30,
-      });
-
-      for (const ev of eventsRes?.events ?? []) {
-        const ts = ev.timesort || ev.timestart;
-        if (!ts) continue;
-        const iso = new Date(ts * 1000).toISOString();
-        const shortname = ev.course?.shortname;
-        items.push({
-          externalId: `fit-ev-${ev.id}`,
-          source: 'FIT_MOODLE',
-          title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
-          rawContent: (ev.description ?? '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim() || ev.name,
-          courseCode: shortname,
-          publishedAt: iso,
-          deadlineAt: iso,
-          sourceUrl: ev.url ?? baseUrl,
-          preDetectedCategory: 'DEADLINE',
-          tags: ['FIT Moodle', ...(shortname ? [shortname] : [])],
-        });
-      }
-
-      // 3. Fetch Moodle notifications (lecturer posts / grading alerts)
-      const siteInfo = await this.callWsJson<{ userid?: number }>(
-        client,
-        'core_webservice_get_site_info',
-        {},
-      );
-      if (siteInfo?.userid) {
-        const notifRes = await this.callWsJson<{
-          notifications?: Array<{
-            id: number;
-            subject?: string;
-            smallmessage?: string;
-            fullmessagehtml?: string;
-            timecreated: number;
-            contexturl?: string;
-          }>;
-        }>(client, 'message_popup_get_popup_notifications', {
-          useridto: siteInfo.userid,
-          limit: 15,
-          offset: 0,
-        });
-
-        for (const n of notifRes?.notifications ?? []) {
-          const cleanBody = (n.fullmessagehtml ?? n.smallmessage ?? '')
-            .replace(/<[^>]+>/g, ' ')
-            .replace(/\s+/g, ' ')
-            .trim();
-          items.push({
-            externalId: `fit-notif-${n.id}`,
-            source: 'FIT_MOODLE',
-            title: n.subject || `Thông báo FIT Moodle #${n.id}`,
-            rawContent: cleanBody || n.subject || '',
-            publishedAt: new Date(n.timecreated * 1000).toISOString(),
-            sourceUrl: n.contexturl ?? baseUrl,
-            tags: ['FIT Moodle', 'Thông báo'],
-          });
-        }
-      }
-
-      return { items };
-    } finally {
-      await client.close().catch(() => {});
     }
+
+    // Merge / fall back to .ics + browser session ('persist:hcmus-moodle-fit')
+    if (auth.icsUrl?.trim() || (items.length === 0 && auth.sessionConnected)) {
+      const delegateOut = await this.webDelegate.sync();
+      for (const it of delegateOut.items) {
+        if (!seenIds.has(it.externalId)) {
+          seenIds.add(it.externalId);
+          items.push(it);
+        }
+      }
+    }
+
+    return { items };
   }
 }

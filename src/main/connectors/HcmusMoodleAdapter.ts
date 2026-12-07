@@ -5,6 +5,8 @@ import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
 
 const nodeRequire = createRequire(import.meta.url);
 
+export type MoodleSourceType = 'HCMUS_MOODLE' | 'FIT_MOODLE';
+
 export interface HcmusMoodleConfig {
   baseUrl?: string;
   token?: string;
@@ -12,9 +14,30 @@ export interface HcmusMoodleConfig {
   sessionConnected?: boolean;
 }
 
-function normalizeMoodleUrl(url?: string): string {
+export interface MoodleAdapterOptions {
+  source?: MoodleSourceType;
+  label?: string;
+  partition?: string;
+}
+
+interface MoodleEventCandidate {
+  id: string | number;
+  name: string;
+  description?: string;
+  timesort?: number;
+  timestart?: number;
+  eventtype?: string;
+  url?: string;
+  course?: { fullname?: string; shortname?: string };
+}
+
+function normalizeMoodleUrl(url?: string, source?: MoodleSourceType): string {
+  const fallback =
+    source === 'FIT_MOODLE'
+      ? 'https://courses.fit.hcmus.edu.vn'
+      : 'https://courses.hcmus.edu.vn';
   const clean = (url ?? '').trim().replace(/\/+$/, '');
-  return clean || 'https://courses.hcmus.edu.vn';
+  return clean || fallback;
 }
 
 function stripHtmlTags(html: string): string {
@@ -31,6 +54,13 @@ function unescapeIcsText(raw: string): string {
     .replace(/\\;/g, ';')
     .replace(/\\\\/g, '\\')
     .trim();
+}
+
+function isIgnoredMoodleEventType(eventtype?: string): boolean {
+  if (!eventtype) return false;
+  const t = eventtype.toLowerCase();
+  // 'open' = assignment submission opens; 'gradingdue' = instructor grading reminder
+  return t === 'open' || t === 'gradingdue';
 }
 
 function parseIcsDateTime(raw?: string): string | undefined {
@@ -71,6 +101,7 @@ function parseIcsDateTime(raw?: string): string | undefined {
 export function parseMoodleIcsCalendar(
   icsText: string,
   baseUrl = 'https://courses.hcmus.edu.vn',
+  source: MoodleSourceType = 'HCMUS_MOODLE',
 ): RawAcademicItem[] {
   const unfolded = icsText.replace(/\r?\n[ \t]/g, '');
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
@@ -109,7 +140,7 @@ export function parseMoodleIcsCalendar(
 
     items.push({
       externalId: `moodle-ics-${uid}`,
-      source: 'HCMUS_MOODLE',
+      source,
       title:
         courseCode && !summary.toUpperCase().includes(courseCode)
           ? `[${courseCode}] ${summary}`
@@ -120,7 +151,10 @@ export function parseMoodleIcsCalendar(
       deadlineAt: deadlineIso,
       sourceUrl: url,
       preDetectedCategory: 'DEADLINE',
-      tags: ['Moodle', ...(courseCode ? [courseCode] : [])],
+      tags: [
+        source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle',
+        ...(courseCode ? [courseCode] : []),
+      ],
     });
   }
 
@@ -131,22 +165,29 @@ interface HarvestedMoodleResult {
   loggedIn: boolean;
   courseCount: number;
   rawItems: RawAcademicItem[];
+  discoveredIcsUrl?: string;
 }
 
 /**
- * First-class Moodle connector for ALL HCMUS faculties:
- * 1) 1-Click Interactive Browser Login ('persist:hcmus-moodle') via Moodle's logged-in web AJAX + DOM;
+ * Unified Moodle connector supporting 3 resilient strategies:
+ * 1) 1-Click Interactive Browser Login ('persist:hcmus-moodle' / 'persist:hcmus-moodle-fit') via Moodle's logged-in web AJAX & DOM;
  * 2) Personal iCalendar (.ics) URL from /calendar/export.php;
- * 3) Optional Mobile Web Service wstoken when enabled.
+ * 3) Mobile Web Service wstoken REST API (with automatic accessexception fallback).
  */
 export class HcmusMoodleAdapter implements ISourceConnector {
-  readonly source = 'HCMUS_MOODLE' as const;
-  readonly label = 'Moodle Trường (courses.hcmus.edu.vn)';
+  readonly source: MoodleSourceType;
+  readonly label: string;
+  private readonly partition: string;
 
   constructor(
     private readonly getConfig: () => HcmusMoodleConfig,
     private readonly fetchImpl: typeof fetch = fetch,
-  ) {}
+    options: MoodleAdapterOptions = {},
+  ) {
+    this.source = options.source ?? 'HCMUS_MOODLE';
+    this.label = options.label ?? 'Moodle Trường (courses.hcmus.edu.vn)';
+    this.partition = options.partition ?? 'persist:hcmus-moodle';
+  }
 
   isConfigured(): boolean {
     const cfg = this.getConfig();
@@ -158,9 +199,9 @@ export class HcmusMoodleAdapter implements ISourceConnector {
   private async callRest<T>(
     wsfunction: string,
     params: Record<string, string | number> = {},
-  ): Promise<T & { exception?: string; message?: string }> {
+  ): Promise<T & { exception?: string; errorcode?: string; message?: string }> {
     const cfg = this.getConfig();
-    const baseUrl = normalizeMoodleUrl(cfg.baseUrl);
+    const baseUrl = normalizeMoodleUrl(cfg.baseUrl, this.source);
     const token = cfg.token?.trim() ?? '';
 
     const search = new URLSearchParams({
@@ -184,7 +225,11 @@ export class HcmusMoodleAdapter implements ISourceConnector {
     if (!res.ok) {
       throw new Error(`HTTP ${res.status} từ ${baseUrl}`);
     }
-    return (await res.json()) as T & { exception?: string; message?: string };
+    return (await res.json()) as T & {
+      exception?: string;
+      errorcode?: string;
+      message?: string;
+    };
   }
 
   private async fetchIcsItems(
@@ -204,7 +249,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
     if (!text.includes('BEGIN:VCALENDAR')) {
       throw new Error('Đường dẫn không trả về dữ liệu lịch .ics hợp lệ');
     }
-    return parseMoodleIcsCalendar(text, baseUrl);
+    return parseMoodleIcsCalendar(text, baseUrl, this.source);
   }
 
   private async harvestFromBrowserWindow(
@@ -227,13 +272,12 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             Boolean(document.querySelector('.loginform, input[name="password"]'));
           const sesskey = window.M && window.M.cfg ? window.M.cfg.sesskey : '';
           if (isGuest || !sesskey) {
-            return { loggedIn: false, courseCount: 0, events: [], notifications: [] };
+            return { loggedIn: false, courseCount: 0, events: [], discoveredIcsUrl: '' };
           }
 
           const nowSec = Math.floor(Date.now() / 1000);
           let courses = [];
           let events = [];
-          let notifications = [];
 
           try {
             const ajaxRes = await fetch('/lib/ajax/service.php?sesskey=' + encodeURIComponent(sesskey), {
@@ -272,36 +316,59 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             }
           } catch {}
 
-          // DOM fallback for visible timeline/calendar items
-          document.querySelectorAll('[data-region="event-list-item"], .eventlist .event').forEach((el, idx) => {
-            const link = el.querySelector('a[href]');
-            const name = (el.querySelector('[data-region="event-name"], .name, h6, h5')?.textContent || link?.textContent || '').trim();
-            if (name && name.length >= 4) {
+          // Extract exact Unix timestamp from DOM event cards (never fabricate a fake date)
+          const parseDomRoot = (root) => {
+            root.querySelectorAll('[data-region="event-list-item"], .eventlist .event, [data-type="event"]').forEach((el, idx) => {
+              const link = el.querySelector('a[href*="/mod/"], a[href*="/course/view"]');
+              const name = (el.querySelector('[data-region="event-name"], .name, h6, h5, h3')?.textContent || link?.textContent || '').trim();
+              if (!name || name.length < 4) return;
+              const timeLink = el.querySelector('a[href*="time="]');
+              const timeMatch = timeLink ? timeLink.href.match(/[?&]time=(\\d{9,11})/) : null;
+              const rawTimeAttr = el.querySelector('[data-timestamp]')?.getAttribute('data-timestamp');
+              const ts = rawTimeAttr ? Number(rawTimeAttr) : (timeMatch ? Number(timeMatch[1]) : 0);
+              if (!ts || Number.isNaN(ts)) return;
+              const evId = el.getAttribute('data-event-id') || ('dom-' + ts + '-' + idx);
+              const evType = el.getAttribute('data-event-eventtype') || '';
               events.push({
-                id: 'dom-' + idx + '-' + name.slice(0, 16),
+                id: evId,
                 name,
+                eventtype: evType,
                 url: link ? link.href : '',
-                description: (el.textContent || '').trim(),
-                timesort: Math.floor(Date.now() / 1000) + 86400
+                description: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+                timesort: ts
               });
-            }
-          });
+            });
+          };
+
+          parseDomRoot(document);
+
+          // If AJAX returned zero events, also fetch /calendar/view.php?view=upcoming in same session
+          if (events.length === 0) {
+            try {
+              const calRes = await fetch('/calendar/view.php?view=upcoming', { credentials: 'same-origin' });
+              if (calRes.ok) {
+                const calHtml = await calRes.text();
+                const doc = new DOMParser().parseFromString(calHtml, 'text/html');
+                parseDomRoot(doc);
+              }
+            } catch {}
+          }
+
+          // Auto-discover generated .ics export URL if user is on /calendar/export.php
+          let discoveredIcsUrl = '';
+          const bodyMatch = (document.body?.innerText || document.body?.innerHTML || '').match(
+            /https?:\\/\\/[^\\s"'<>]+\\/calendar\\/export_execute\\.php[^\\s"'<>]+/i
+          );
+          if (bodyMatch) discoveredIcsUrl = bodyMatch[0];
 
           const courseCount = courses.length || document.querySelectorAll('.course-listitem, [data-region="course-content"], .dashboard-card').length;
-          return { loggedIn: true, courseCount, events, notifications };
+          return { loggedIn: true, courseCount, events, discoveredIcsUrl };
         })();
       `)) as {
         loggedIn: boolean;
         courseCount: number;
-        events?: Array<{
-          id: string | number;
-          name: string;
-          description?: string;
-          timesort?: number;
-          timestart?: number;
-          url?: string;
-          course?: { fullname?: string; shortname?: string };
-        }>;
+        events?: MoodleEventCandidate[];
+        discoveredIcsUrl?: string;
       };
 
       if (!payload?.loggedIn) {
@@ -310,16 +377,21 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
       const seen = new Set<string>();
       const rawItems: RawAcademicItem[] = [];
+      const tagPrefix = this.source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle';
+
       for (const ev of payload.events ?? []) {
-        const extId = `hcmus-moodle-web-${ev.id}`;
-        if (seen.has(extId) || !ev.name) continue;
-        seen.add(extId);
+        if (isIgnoredMoodleEventType(ev.eventtype)) continue;
         const ts = ev.timesort || ev.timestart;
-        const iso = ts ? new Date(ts * 1000).toISOString() : new Date().toISOString();
+        if (!ts || !ev.name) continue;
+        const extId = `${this.source.toLowerCase()}-web-${ev.id}`;
+        if (seen.has(extId)) continue;
+        seen.add(extId);
+
+        const iso = new Date(ts * 1000).toISOString();
         const shortname = ev.course?.shortname;
         rawItems.push({
           externalId: extId,
-          source: 'HCMUS_MOODLE',
+          source: this.source,
           title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
           rawContent: stripHtmlTags(ev.description ?? '') || ev.name,
           courseCode: shortname,
@@ -327,7 +399,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           deadlineAt: iso,
           sourceUrl: ev.url || baseUrl,
           preDetectedCategory: 'DEADLINE',
-          tags: ['Moodle', ...(shortname ? [shortname] : [])],
+          tags: [tagPrefix, ...(shortname ? [shortname] : [])],
         });
       }
 
@@ -335,6 +407,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         loggedIn: true,
         courseCount: payload.courseCount ?? 0,
         rawItems,
+        discoveredIcsUrl: payload.discoveredIcsUrl || undefined,
       };
     } catch {
       return { loggedIn: false, courseCount: 0, rawItems: [] };
@@ -343,16 +416,16 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
   async openInteractiveMoodleWindow(
     pipeline: IngestionPipeline,
-    onSessionSaved?: (connected: boolean) => void,
-  ): Promise<{ ok: boolean; message: string }> {
-    const baseUrl = normalizeMoodleUrl(this.getConfig().baseUrl);
+    onSessionSaved?: (connected: boolean, discoveredIcsUrl?: string) => void,
+  ): Promise<{ ok: boolean; message: string; discoveredIcsUrl?: string }> {
+    const baseUrl = normalizeMoodleUrl(this.getConfig().baseUrl, this.source);
     const electron = nodeRequire('electron') as typeof import('electron');
     const win = new electron.BrowserWindow({
       width: 1180,
       height: 780,
       title: `Đăng nhập Moodle (${baseUrl}) — USTODATE`,
       webPreferences: {
-        partition: 'persist:hcmus-moodle',
+        partition: this.partition,
         contextIsolation: true,
         nodeIntegration: false,
       },
@@ -364,6 +437,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       let loggedIn = false;
       let courseCount = 0;
       let totalSynced = 0;
+      let capturedIcsUrl: string | undefined;
 
       const scan = async () => {
         if (win.isDestroyed()) return;
@@ -372,13 +446,14 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
         loggedIn = true;
         courseCount = Math.max(courseCount, res.courseCount);
-        onSessionSaved?.(true);
+        if (res.discoveredIcsUrl) {
+          capturedIcsUrl = res.discoveredIcsUrl;
+        }
+        onSessionSaved?.(true, capturedIcsUrl);
 
-        if (res.rawItems.length > 0) {
-          for (const raw of res.rawItems) {
-            const ctx = await pipeline.ingest(raw);
-            if (!ctx.shouldStop) totalSynced++;
-          }
+        for (const raw of res.rawItems) {
+          const ctx = await pipeline.ingest(raw);
+          if (!ctx.shouldStop) totalSynced++;
         }
 
         if (!win.isDestroyed()) {
@@ -402,13 +477,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         if (loggedIn && courseCount === 0 && totalSynced === 0) {
           resolve({
             ok: true,
-            message: `Đã kết nối ${baseUrl}, nhưng tài khoản hiện có 0 khóa học/bài tập trên trang này. Nếu giảng viên không dùng Moodle, bạn cứ bỏ qua bước này.`,
+            discoveredIcsUrl: capturedIcsUrl,
+            message: `Đã kết nối ${baseUrl}, nhưng tài khoản hiện có 0 khóa học/bài tập trên trang này.`,
           });
           return;
         }
         if (loggedIn) {
           resolve({
             ok: true,
+            discoveredIcsUrl: capturedIcsUrl,
             message: `Đã kết nối Moodle (${courseCount} khóa học, đồng bộ ${totalSynced} hạn nộp).`,
           });
           return;
@@ -423,7 +500,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
     const cfg = this.getConfig();
-    const baseUrl = normalizeMoodleUrl(cfg.baseUrl);
+    const baseUrl = normalizeMoodleUrl(cfg.baseUrl, this.source);
 
     if (cfg.icsUrl?.trim()) {
       try {
@@ -449,18 +526,46 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           username?: string;
         }>('core_webservice_get_site_info');
 
-        if (info.exception) {
+        if (!info.exception) {
+          const who = info.fullname || info.username || 'Sinh viên';
+          const site = info.sitename || 'Moodle HCMUS';
+          return { ok: true, message: `${site} — ${who}` };
+        }
+
+        // If core_webservice_get_site_info throws accessexception, probe calendar & assignments directly
+        if (
+          info.errorcode === 'accessexception' ||
+          /accessexception/i.test(info.exception ?? info.message ?? '')
+        ) {
+          const [assignProbe, calProbe] = await Promise.all([
+            this.callRest<{ courses?: unknown[] }>('mod_assign_get_assignments').catch(
+              () => null,
+            ),
+            this.callRest<{ events?: unknown[] }>(
+              'core_calendar_get_action_events_by_timesort',
+              { limitnum: 5 },
+            ).catch(() => null),
+          ]);
+          if (
+            (assignProbe && !assignProbe.exception) ||
+            (calProbe && !calProbe.exception)
+          ) {
+            return {
+              ok: true,
+              message:
+                'Token hợp lệ — đã kết nối danh sách bài tập & lịch Moodle.',
+            };
+          }
           return {
             ok: false,
-            message: info.message || 'Token Moodle Trường không hợp lệ.',
+            message:
+              'Mã này bị Moodle chặn quyền API (thường là mã RSS trên trang Khóa bảo mật). Hãy bấm nút Đăng nhập bằng trình duyệt ngay bên cạnh để đồng bộ trực tiếp không cần mã!',
           };
         }
 
-        const who = info.fullname || info.username || 'Sinh viên';
-        const site = info.sitename || 'Moodle HCMUS';
         return {
-          ok: true,
-          message: `${site} — ${who}`,
+          ok: false,
+          message: info.message || 'Token Moodle không hợp lệ.',
         };
       } catch (err) {
         return {
@@ -480,7 +585,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
     return {
       ok: false,
-      message: 'Bấm "Đăng nhập Moodle" hoặc dán link Xuất lịch (.ics).',
+      message: 'Hãy bấm Đăng nhập Moodle hoặc dán link Xuất lịch (.ics).',
     };
   }
 
@@ -490,9 +595,12 @@ export class HcmusMoodleAdapter implements ISourceConnector {
     }
 
     const cfg = this.getConfig();
-    const baseUrl = normalizeMoodleUrl(cfg.baseUrl);
+    const baseUrl = normalizeMoodleUrl(cfg.baseUrl, this.source);
     const items: RawAcademicItem[] = [];
     const seenIds = new Set<string>();
+    const sourceTag =
+      this.source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
+    const prefix = this.source === 'FIT_MOODLE' ? 'fit' : 'hcmus';
 
     // 1. Optional personal .ics calendar export URL
     if (cfg.icsUrl?.trim()) {
@@ -505,7 +613,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       }
     }
 
-    // 2. Optional Mobile Web Service REST API (if token provided)
+    // 2. Optional Mobile Web Service REST API (resilient if one endpoint returns accessexception)
     if (cfg.token?.trim()) {
       const assignData = await this.callRest<{
         courses?: Array<{
@@ -521,12 +629,12 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             timemodified?: number;
           }>;
         }>;
-      }>('mod_assign_get_assignments');
+      }>('mod_assign_get_assignments').catch(() => null);
 
-      if (!assignData.exception) {
+      if (assignData && !assignData.exception) {
         for (const course of assignData.courses ?? []) {
           for (const a of course.assignments ?? []) {
-            const extId = `hcmus-assign-${a.id}`;
+            const extId = `${prefix}-assign-${a.id}`;
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
             const deadlineIso =
@@ -539,7 +647,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
             items.push({
               externalId: extId,
-              source: 'HCMUS_MOODLE',
+              source: this.source,
               title: `[${course.shortname}] ${a.name}`,
               rawContent:
                 stripHtmlTags(a.intro ?? '') || `Bài tập môn ${course.fullname}`,
@@ -548,7 +656,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
               deadlineAt: deadlineIso,
               sourceUrl: `${baseUrl}/mod/assign/view.php?id=${a.cmid}`,
               preDetectedCategory: 'DEADLINE',
-              tags: ['Moodle Trường', course.shortname],
+              tags: [sourceTag, course.shortname],
             });
           }
         }
@@ -556,33 +664,26 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
       const nowSec = Math.floor(Date.now() / 1000);
       const eventsData = await this.callRest<{
-        events?: Array<{
-          id: number;
-          name: string;
-          description?: string;
-          timesort?: number;
-          timestart?: number;
-          url?: string;
-          course?: { fullname?: string; shortname?: string };
-        }>;
+        events?: MoodleEventCandidate[];
       }>('core_calendar_get_action_events_by_timesort', {
         timesortfrom: nowSec - 86400,
         timesortto: nowSec + 45 * 86400,
         limitnum: 30,
-      });
+      }).catch(() => null);
 
-      if (!eventsData.exception) {
+      if (eventsData && !eventsData.exception) {
         for (const ev of eventsData.events ?? []) {
+          if (isIgnoredMoodleEventType(ev.eventtype)) continue;
           const ts = ev.timesort || ev.timestart;
           if (!ts) continue;
-          const extId = `hcmus-ev-${ev.id}`;
+          const extId = `${prefix}-ev-${ev.id}`;
           if (seenIds.has(extId)) continue;
           seenIds.add(extId);
           const iso = new Date(ts * 1000).toISOString();
           const shortname = ev.course?.shortname;
           items.push({
             externalId: extId,
-            source: 'HCMUS_MOODLE',
+            source: this.source,
             title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
             rawContent: stripHtmlTags(ev.description ?? '') || ev.name,
             courseCode: shortname,
@@ -590,15 +691,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             deadlineAt: iso,
             sourceUrl: ev.url ?? baseUrl,
             preDetectedCategory: 'DEADLINE',
-            tags: ['Moodle Trường', ...(shortname ? [shortname] : [])],
+            tags: [sourceTag, ...(shortname ? [shortname] : [])],
           });
         }
       }
 
       const siteInfo = await this.callRest<{ userid?: number }>(
         'core_webservice_get_site_info',
-      );
-      if (!siteInfo.exception && siteInfo.userid) {
+      ).catch(() => null);
+      if (siteInfo && !siteInfo.exception && siteInfo.userid) {
         const notifData = await this.callRest<{
           notifications?: Array<{
             id: number;
@@ -612,11 +713,11 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           useridto: siteInfo.userid,
           limit: 15,
           offset: 0,
-        });
+        }).catch(() => null);
 
-        if (!notifData.exception) {
+        if (notifData && !notifData.exception) {
           for (const n of notifData.notifications ?? []) {
-            const extId = `hcmus-notif-${n.id}`;
+            const extId = `${prefix}-notif-${n.id}`;
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
             const cleanBody = stripHtmlTags(
@@ -624,12 +725,12 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             );
             items.push({
               externalId: extId,
-              source: 'HCMUS_MOODLE',
+              source: this.source,
               title: n.subject || `Thông báo Moodle #${n.id}`,
               rawContent: cleanBody || n.subject || '',
               publishedAt: new Date(n.timecreated * 1000).toISOString(),
               sourceUrl: n.contexturl ?? baseUrl,
-              tags: ['Moodle Trường', 'Thông báo'],
+              tags: [sourceTag, 'Thông báo'],
             });
           }
         }
@@ -650,7 +751,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             width: 1024,
             height: 700,
             webPreferences: {
-              partition: 'persist:hcmus-moodle',
+              partition: this.partition,
               contextIsolation: true,
               nodeIntegration: false,
             },

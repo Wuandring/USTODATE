@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { todayVietnamDateKey } from '../../shared/date-utils';
 import { DEFAULT_TRUSTED_FB_AUTHORS } from '../../shared/hcmus-constants';
 import type {
   CampusCode,
@@ -95,14 +96,18 @@ export class GeminiFlashStrategy implements ISummarizerStrategy {
       .filter(Boolean)
       .join('\n\n');
 
-    const prompt = `Bạn là trợ lý học tập của sinh viên Khoa CNTT (FIT) - Trường ĐH Khoa học Tự nhiên ĐHQG-HCM (HCMUS).
+    const todayKey = todayVietnamDateKey();
+    const prompt = `Bạn là trợ lý học tập của sinh viên Trường ĐH Khoa học Tự nhiên ĐHQG-HCM (HCMUS).
+Hôm nay (giờ Việt Nam UTC+7): ${todayKey}.
+Ngày đăng / thời gian thông báo: ${input.item.publishedAt}.
+
 Hãy đọc kỹ thông báo (kể cả nội dung file đính kèm) và trả về JSON đúng schema sau:
 - summary: Tóm tắt ngắn gọn 2-3 câu bằng tiếng Việt rõ ràng: việc gì, đối tượng áp dụng (khóa/ngành), mốc thời gian hoặc điểm ĐRL/chuyên đề quan trọng.
 - category: Chọn 1 trong ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'LICH_HOC', 'GIANG_VIEN', 'HOC_VU', 'HOC_PHI', 'OTHER']. Chọn 'HOC_PHI' cho đóng học phí, gia hạn học phí, đăng ký/hiệu chỉnh học phần (ĐKHP).
 - campus: Chọn 'CS1' (227 Nguyễn Văn Cừ, Q.5), 'CS2' (Linh Trung, Thủ Đức, ĐHQG), 'ONLINE' (Zoom/Meet/Teams), hoặc 'UNKNOWN'.
 - locationText: Địa điểm cụ thể (ví dụ "Hội trường I - CS1" hoặc "Phòng E204 - CS2").
-- eventStartAt: ISO-8601 (+07:00) nếu là sự kiện/chuyên đề/lịch thi có ngày giờ, ngược lại null.
-- deadlineAt: ISO-8601 (+07:00) nếu có hạn chót nộp bài/đăng ký, ngược lại null.
+- eventStartAt: ISO-8601 (+07:00) nếu là sự kiện/chuyên đề/lịch thi có ngày giờ (giữ đúng năm hiện tại theo ngày hôm nay ở trên), ngược lại null.
+- deadlineAt: ISO-8601 (+07:00) nếu có hạn chót nộp bài/đăng ký (nếu chỉ có ngày không ghi giờ hãy dùng 23:59:00+07:00), ngược lại null.
 - registrationUrl: Link form đăng ký (forms.gle, forms.office.com, hcmus.drl.vn) nếu có, ngược lại null.
 - isImportant: true nếu là thông báo học vụ/ĐRL/chuyên đề/học phí/lịch thi/giảng viên; false nếu là bài sinh viên hỏi đáp hoặc quảng cáo.
 - postIntent: Chọn 'OFFICIAL_ANNOUNCEMENT' nếu là thông báo chính thức (kể cả khi cán bộ CTSV/giáo vụ/Đoàn-Hội dùng nick cá nhân để đăng theo format thông báo); chọn 'STUDENT_QA' nếu là sinh viên đăng bài hỏi han, xin review, tìm nhóm, nhặt/rơi đồ; chọn 'IRRELEVANT' nếu là quảng cáo/spam.
@@ -160,13 +165,24 @@ ${combinedBody}`;
       }
     }
 
+    const hasAuthoritativeTiming =
+      input.item.source === 'HCMUS_MOODLE' ||
+      input.item.source === 'FIT_MOODLE' ||
+      input.item.source === 'HCMUS_PORTAL';
+
     return {
       summary: parsed.summary,
       category: parsed.category,
       campus: parsed.campus,
       locationText: parsed.locationText ?? undefined,
-      eventStartAt: parsed.eventStartAt ?? input.item.eventStartAt,
-      deadlineAt: parsed.deadlineAt ?? input.item.deadlineAt,
+      eventStartAt:
+        hasAuthoritativeTiming && input.item.deadlineAt && !input.item.eventStartAt
+          ? undefined
+          : (parsed.eventStartAt ?? input.item.eventStartAt),
+      deadlineAt:
+        hasAuthoritativeTiming && input.item.deadlineAt
+          ? input.item.deadlineAt
+          : (parsed.deadlineAt ?? input.item.deadlineAt),
       registrationUrl: parsed.registrationUrl ?? undefined,
       isImportant: rejected ? false : parsed.isImportant,
       isRejectedQaOrSpam: rejected,
@@ -218,7 +234,11 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
     const category = this.classifyCategory(input.item, norm, senderNorm);
     const campusInfo = detectHcmusCampus(fullText, input.item.locationHint);
     const registrationUrl = extractRegistrationUrl(fullText);
-    const extractedDates = extractEventAndDeadlineDates(fullText);
+    const refDateParsed = new Date(input.item.publishedAt);
+    const refDate = Number.isNaN(refDateParsed.getTime())
+      ? new Date()
+      : refDateParsed;
+    const extractedDates = extractEventAndDeadlineDates(fullText, refDate);
 
     const isSpam =
       category === 'OTHER' &&
@@ -253,12 +273,15 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       (category === 'DEADLINE' || category === 'DRL' || category === 'HOC_PHI'
         ? extractedDates.eventStartAt
         : undefined);
+    // Do NOT attach a stray body date as an eventStartAt when Moodle/Portal already gave an authoritative deadline
     const eventStartAt =
       input.item.eventStartAt ??
-      extractedDates.eventStartAt ??
-      (category === 'CHUYEN_DE' || category === 'LICH_THI' || category === 'LICH_HOC'
-        ? extractedDates.deadlineAt
-        : undefined);
+      (input.item.deadlineAt && !input.item.eventStartAt
+        ? undefined
+        : extractedDates.eventStartAt ??
+          (category === 'CHUYEN_DE' || category === 'LICH_THI' || category === 'LICH_HOC'
+            ? extractedDates.deadlineAt
+            : undefined));
 
     return {
       summary,
@@ -314,6 +337,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       return 'GIANG_VIEN';
     }
     if (
+      item.source === 'HCMUS_MOODLE' ||
       item.source === 'FIT_MOODLE' ||
       /\b(deadline|han nop|nop bai|do an|bai tap|assignment|quiz)\b/.test(norm)
     ) {

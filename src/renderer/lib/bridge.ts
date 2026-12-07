@@ -127,6 +127,14 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
           if (dlKey && evKey && dlKey !== evKey) {
             if (dlKey === date) dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
             if (evKey === date) dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
+          } else if (
+            dlKey &&
+            (!evKey ||
+              it.category === 'DEADLINE' ||
+              it.category === 'HOC_PHI' ||
+              it.category === 'DRL')
+          ) {
+            if (dlKey === date) dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
           } else if (evKey === date) {
             dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
           } else if (dlKey === date) {

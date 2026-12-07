@@ -253,6 +253,10 @@ export interface AppSettings {
   moodleSessionConnected?: boolean;
   hasGeneralMoodleToken?: boolean;
   enableFitMoodle?: boolean;
+  fitMoodleIcsUrl?: string;
+  fitMoodleSessionConnected?: boolean;
+  outlookSessionConnected?: boolean;
+  portalSessionConnected?: boolean;
   useCustomCursor?: boolean;
   extensionPairToken: string;
   customFilterRule: FilterRuleNode;

@@ -1,0 +1,244 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { FbExtensionBridgeAdapter } from '../../src/main/connectors/FbExtensionBridgeAdapter';
+import { HcmusMoodleAdapter } from '../../src/main/connectors/HcmusMoodleAdapter';
+import {
+  parsePortalExamsHtml,
+  parsePortalGradesHtml,
+  parsePortalTimetableHtml,
+} from '../../src/main/connectors/HcmusPortalAdapter';
+import { DomainEventBus } from '../../src/main/events/DomainEventBus';
+import { AttachmentParserRegistry } from '../../src/main/pipeline/AttachmentParsers';
+import {
+  extractEventAndDeadlineDates,
+  extractVietnameseDateIso,
+} from '../../src/main/pipeline/CampusExtractor';
+import { IngestionPipeline } from '../../src/main/pipeline/IngestionPipeline';
+import { LocalHeuristicStrategy } from '../../src/main/pipeline/SummarizerStrategies';
+import { AcademicRepository } from '../../src/main/storage/AcademicRepository';
+import { DatabaseManager } from '../../src/main/storage/DatabaseManager';
+import { DEFAULT_FILTER_RULE } from '../../src/main/storage/FilterSpecification';
+
+describe('Deadline Accuracy, Moodle accessexception Fallback & Portal/Extension Bridges', () => {
+  let dbManager: DatabaseManager | null = null;
+  let bridge: FbExtensionBridgeAdapter | null = null;
+
+  afterEach(async () => {
+    await bridge?.stop();
+    bridge = null;
+    dbManager?.close();
+    dbManager = null;
+  });
+
+  it('extracts accurate Vietnamese deadline times, time-before-date, and end dates of ranges', () => {
+    const ref = new Date('2026-12-07T10:00:00+07:00');
+
+    // Time before date with 'g' separator: "trước 23g59 ngày 15/12/2026"
+    const res1 = extractEventAndDeadlineDates(
+      'Sinh viên nộp bài trước 23g59 ngày 15/12/2026 trên hệ thống.',
+      ref,
+    );
+    expect(res1.deadlineAt).toBe('2026-12-15T23:59:00+07:00');
+
+    // Date range: "từ ngày 01/12/2026 đến hết ngày 15/12/2026" must pick 15/12 23:59, NOT 01/12!
+    const res2 = extractEventAndDeadlineDates(
+      'Thời gian đóng học phí: từ ngày 01/12/2026 đến hết ngày 15/12/2026.',
+      ref,
+    );
+    expect(res2.deadlineAt).toBe('2026-12-15T23:59:00+07:00');
+
+    // Deadline clause with no explicit clock time must default to 23:59 (not 08:00 morning)
+    const res3 = extractEventAndDeadlineDates(
+      'Hạn nộp báo cáo: ngày 18/12/2026.',
+      ref,
+    );
+    expect(res3.deadlineAt).toBe('2026-12-18T23:59:00+07:00');
+
+    // Vietnamese month-word format: "ngày 20 tháng 12 năm 2026"
+    expect(
+      extractVietnameseDateIso('Hạn đăng ký ngày 20 tháng 12 năm 2026', ref, {
+        defaultHour: 23,
+        defaultMinute: 59,
+      }),
+    ).toBe('2026-12-20T23:59:00+07:00');
+  });
+
+  it('preserves authoritative Moodle deadlineAt without leaking body open-dates onto wrong calendar days', async () => {
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+    const bus = new DomainEventBus();
+    const pipeline = new IngestionPipeline(
+      repo,
+      bus,
+      new LocalHeuristicStrategy(),
+      new AttachmentParserRegistry(),
+      () => DEFAULT_FILTER_RULE,
+    );
+
+    const ingested = await pipeline.ingest({
+      externalId: 'moodle-assign-99',
+      source: 'FIT_MOODLE',
+      title: '[CSC10008] Nộp Lab 04',
+      rawContent: 'Bài tập mở từ ngày 01/12/2026, sinh viên nộp file ZIP đúng định dạng.',
+      courseCode: 'CSC10008',
+      publishedAt: '2026-12-01T08:00:00+07:00',
+      deadlineAt: '2026-12-20T23:55:00+07:00',
+      preDetectedCategory: 'DEADLINE',
+    });
+
+    expect(ingested.persistedItem?.deadlineAt).toBe('2026-12-20T23:55:00+07:00');
+    expect(ingested.persistedItem?.eventStartAt).toBeUndefined();
+
+    const cells = repo.getMonthCalendar(2026, 12);
+    const dec01 = cells.find((c) => c.date === '2026-12-01');
+    const dec20 = cells.find((c) => c.date === '2026-12-20');
+
+    expect(dec01?.itemEntries.some((e) => e.item.externalId === 'moodle-assign-99')).toBe(
+      false,
+    );
+    expect(
+      dec20?.itemEntries.some(
+        (e) =>
+          e.item.externalId === 'moodle-assign-99' &&
+          e.milestoneType === 'DEADLINE_MILESTONE',
+      ),
+    ).toBe(true);
+  });
+
+  it('handles Moodle accessexception by falling back to assignment/calendar probes or showing browser login hint', async () => {
+    // Case A: get_site_info blocked by accessexception, but calendar endpoint works
+    const partialAdapter = new HcmusMoodleAdapter(
+      () => ({ token: 'restricted-token' }),
+      async (input) => {
+        const url = String(input);
+        if (url.includes('core_webservice_get_site_info')) {
+          return new Response(
+            JSON.stringify({
+              exception: 'webservice_access_exception',
+              errorcode: 'accessexception',
+              message: 'Truy cập lỗi kiểm soát',
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            courses: [
+              {
+                id: 1,
+                shortname: 'CSC10008',
+                fullname: 'Mạng máy tính',
+                assignments: [
+                  {
+                    id: 77,
+                    cmid: 100,
+                    name: 'Lab 04',
+                    duedate: 1797785700,
+                    timemodified: 1796600000,
+                  },
+                ],
+              },
+            ],
+            events: [],
+          }),
+          { status: 200 },
+        );
+      },
+    );
+
+    const okProbe = await partialAdapter.testConnection();
+    expect(okProbe.ok).toBe(true);
+    const synced = await partialAdapter.sync();
+    expect(synced.items).toHaveLength(1);
+    expect(synced.items[0].courseCode).toBe('CSC10008');
+
+    // Case B: All endpoints blocked (e.g. RSS key pasted) -> helpful Vietnamese guidance
+    const blockedAdapter = new HcmusMoodleAdapter(
+      () => ({ token: 'rss-key' }),
+      async () =>
+        new Response(
+          JSON.stringify({
+            exception: 'webservice_access_exception',
+            errorcode: 'accessexception',
+            message: 'Truy cập lỗi kiểm soát',
+          }),
+          { status: 200 },
+        ),
+    );
+    const failProbe = await blockedAdapter.testConnection();
+    expect(failProbe.ok).toBe(false);
+    expect(failProbe.message).toContain('RSS');
+  });
+
+  it('parses Portal tables with leading STT column and ingests Moodle/Tuition via localhost bridge', async () => {
+    const tkbWithStt = `
+      <table>
+        <tr><td>1</td><td>CSC10004</td><td>Cấu trúc dữ liệu</td><td>Thứ 6</td><td>2-5</td><td>I42</td><td>CS1</td><td>TS. Khôi</td></tr>
+      </table>
+    `;
+    const cls = parsePortalTimetableHtml(tkbWithStt);
+    expect(cls).toHaveLength(1);
+    expect(cls[0].courseCode).toBe('CSC10004');
+    expect(cls[0].room).toBe('I42');
+
+    const examWithStt = `
+      <table>
+        <tr><td>1</td><td>MTH00030</td><td>Đại số tuyến tính</td><td>19/12/2026</td><td>13:30</td><td>I23</td><td>CS1</td></tr>
+      </table>
+    `;
+    const ex = parsePortalExamsHtml(examWithStt);
+    expect(ex).toHaveLength(1);
+    expect(ex[0].examDate).toBe('2026-12-19');
+
+    const gradeWithStt = `
+      <table>
+        <tr><td>1</td><td>HK1 2025-2026</td><td>PHY00001</td><td>Vật lý 1</td><td>3</td><td>8.5</td></tr>
+      </table>
+    `;
+    const gr = parsePortalGradesHtml(gradeWithStt);
+    expect(gr).toHaveLength(1);
+    expect(gr[0].courseCode).toBe('PHY00001');
+
+    // Bridge ingest /api/ingest/moodle-events (skipping 'open' and 'gradingdue')
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+    const bus = new DomainEventBus();
+    const pipeline = new IngestionPipeline(
+      repo,
+      bus,
+      new LocalHeuristicStrategy(),
+      new AttachmentParserRegistry(),
+      () => DEFAULT_FILTER_RULE,
+    );
+    bridge = new FbExtensionBridgeAdapter(pipeline, repo, () => 'pair-tok');
+    const port = await bridge.start(0);
+
+    const res = await fetch(`http://127.0.0.1:${port}/api/ingest/moodle-events`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-USTODATE-Token': 'pair-tok',
+      },
+      body: JSON.stringify({
+        baseUrl: 'https://courses.fit.hcmus.edu.vn',
+        events: [
+          {
+            id: 1,
+            name: 'Mở nộp Lab 1',
+            eventtype: 'open',
+            timesort: 1796800000,
+          },
+          {
+            id: 2,
+            name: 'Nộp Lab 1',
+            eventtype: 'due',
+            timesort: 1797267300,
+            courseShortname: 'CSC10008',
+          },
+        ],
+      }),
+    });
+    const body = (await res.json()) as { ok: boolean; imported: number };
+    expect(body.ok).toBe(true);
+    expect(body.imported).toBe(1);
+  });
+});

@@ -32,7 +32,6 @@ export function detectHcmusCampus(
       locationText: locationHint ?? 'Trực tuyến (Online)',
     };
   }
-  // If both CS1 and CS2 appear, prioritize whichever appears in locationHint or earlier in text
   if (hasCs1 && hasCs2) {
     if (locationHint) {
       const hintNorm = stripVietnameseAccents(locationHint);
@@ -46,7 +45,6 @@ export function detectHcmusCampus(
     return { campus: 'CS2', locationText: locationHint ?? 'CS1 / CS2 (xem chi tiết)' };
   }
 
-  // Room-code heuristics for HCMUS: E101/F203/G102 -> CS2; I301/C21/B11 -> CS1
   if (/\b(?:p\.|phòng|phong)\s*[efg]\d{2,3}/i.test(combined)) {
     return { campus: 'CS2', locationText: locationHint ?? extractRoomCode(combined) };
   }
@@ -90,57 +88,118 @@ export function extractRegistrationUrl(text: string): string | undefined {
   return undefined;
 }
 
+export interface DateExtractOptions {
+  defaultHour?: number;
+  defaultMinute?: number;
+  preferEndOfRange?: boolean;
+}
+
+function parseTimePair(rawBeforeOrAfter: string): { hour: number; min: number } | null {
+  const m = rawBeforeOrAfter.match(/\b(\d{1,2})\s*[:hg]\s*(\d{2})?\b/i);
+  if (!m) return null;
+  const hour = Number(m[1]);
+  const min = m[2] ? Number(m[2]) : 0;
+  if (hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
+    return { hour, min };
+  }
+  return null;
+}
+
+function normalizeVietnameseDatePhrases(text: string): string {
+  // Strip score/ratio patterns (e.g. "8/10 điểm", "24/7", "2/4 tín chỉ") & academic year ranges
+  return text
+    .replace(/\b\d{1,2}\s*\/\s*10\s*(?:điểm|đ|diem)?\b/gi, ' ')
+    .replace(/\b24\s*\/\s*7\b/g, ' ')
+    .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\s*(?:tín\s*chỉ|tc|buổi|tiết|slot|bạn|người)\b/gi, ' ')
+    .replace(/\b20\d{2}\s*[-–]\s*20\d{2}\b/g, ' ')
+    .replace(
+      /(?:ngày\s*)?(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(20\d{2})/gi,
+      '$1/$2/$3',
+    )
+    .replace(/(?:ngày\s*)?(\d{1,2})\s+tháng\s+(\d{1,2})\b/gi, 'ngày $1/$2');
+}
+
+function buildIsoFromParts(
+  year: number,
+  month: number,
+  day: number,
+  hour: number,
+  min: number,
+): string | undefined {
+  if (!isValidCalendarDate(year, month, day)) return undefined;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
+}
+
 export function extractVietnameseDateIso(
   text: string,
   referenceDate = new Date(),
+  opts: DateExtractOptions = {},
 ): string | undefined {
-  // Strip score/ratio patterns (e.g. "8/10 điểm", "24/7", "2/4 tín chỉ") before matching dates
-  const sanitized = text
-    .replace(/\b\d{1,2}\s*\/\s*10\s*(?:điểm|đ|diem)?\b/gi, ' ')
-    .replace(/\b24\s*\/\s*7\b/g, ' ')
-    .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\s*(?:tín\s*chỉ|tc|buổi|tiết|slot|bạn|người)\b/gi, ' ');
+  const sanitized = normalizeVietnameseDatePhrases(text);
 
-  // Match dd/mm/yyyy or dd-mm-yyyy with optional time HH:mm or HHhMM
-  const fullMatch = sanitized.match(
-    /(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})(?:\s*(?:lúc|từ|,|-)?\s*(\d{1,2})[:h](\d{2}))?/i,
-  );
-  if (fullMatch) {
-    const day = Number(fullMatch[1]);
-    const month = Number(fullMatch[2]);
-    const year = Number(fullMatch[3]);
-    const hour = fullMatch[4] ? Number(fullMatch[4]) : 8;
-    const min = fullMatch[5] ? Number(fullMatch[5]) : 0;
-    if (isValidCalendarDate(year, month, day) && hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
-      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
+  // Check if there is a range ("từ 01/12 đến 15/12/2026" or "01/12 - 15/12/2026")
+  // and if caller prefers the end/deadline date, isolate the end segment first.
+  let targetText = sanitized;
+  if (opts.preferEndOfRange) {
+    const rangeEnd = sanitized.match(
+      /(?:từ\s*(?:ngày)?\s*\d{1,2}[\/\-]\d{1,2}(?:[\/\-]20\d{2})?|\d{1,2}[\/\-]\d{1,2}(?:[\/\-]20\d{2})?)\s*(?:đến(?:\s*hết)?|tới(?:\s*hết)?|[-–])\s*(?:ngày\s*)?(.+)/i,
+    );
+    if (rangeEnd?.[1]) {
+      const endAttempt = extractVietnameseDateIso(rangeEnd[1], referenceDate, {
+        ...opts,
+        preferEndOfRange: false,
+      });
+      if (endAttempt) return endAttempt;
     }
   }
 
-  // Match dd/mm without year — require explicit date cue to avoid false positives
-  const shortMatch = sanitized.match(
-    /(?:ngày|hạn(?:\s*chót|\s*đăng\s*ký|\s*nộp)?|trước|đến|tới|vào|lúc|từ|mở|đóng|thứ\s*[2-7]|cn)\s*[:\-]?\s*(\d{1,2})\/(\d{1,2})(?!\d)(?:\s*(?:lúc|,|-)?\s*(\d{1,2})[:h](\d{2}))?/i,
-  );
-  if (shortMatch) {
-    const day = Number(shortMatch[1]);
-    const month = Number(shortMatch[2]);
+  // 1. Full date: dd/mm/yyyy or dd-mm-yyyy with time EITHER before or after date
+  const fullRegex =
+    /(?:(\d{1,2}\s*[:hg]\s*(?:\d{2})?)\s*(?:ngày|,|-|hôm)?\s*)?(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})(?:\s*(?:lúc|từ|trước|đến|,|-)?\s*(\d{1,2}\s*[:hg]\s*(?:\d{2})?))?/gi;
+
+  for (const fullMatch of targetText.matchAll(fullRegex)) {
+    const day = Number(fullMatch[2]);
+    const month = Number(fullMatch[3]);
+    const year = Number(fullMatch[4]);
+    if (!isValidCalendarDate(year, month, day)) continue;
+
+    const timeAfter = fullMatch[5] ? parseTimePair(fullMatch[5]) : null;
+    const timeBefore = fullMatch[1] ? parseTimePair(fullMatch[1]) : null;
+    const resolvedTime = timeAfter ?? timeBefore;
+    const hour = resolvedTime?.hour ?? opts.defaultHour ?? 8;
+    const min = resolvedTime?.min ?? opts.defaultMinute ?? 0;
+
+    return buildIsoFromParts(year, month, day, hour, min);
+  }
+
+  // 2. Short date dd/mm without year — require explicit Vietnamese date/time cue
+  const shortRegex =
+    /(?:(?:ngày|hạn(?:\s*chót|\s*đăng\s*ký|\s*nộp|\s*cuối)?|trước|chậm\s*nhất|đến(?:\s*hết)?|tới|vào|lúc|từ|mở|đóng|thứ\s*[2-7]|cn|\d{1,2}\s*[:hg]\s*(?:\d{2})?)\s*[:\-]?\s*)+(?:(\d{1,2}\s*[:hg]\s*(?:\d{2})?)\s*(?:ngày|,|-)?\s*)?(\d{1,2})\/(\d{1,2})(?!\d)(?:\s*(?:lúc|trước|đến|,|-)?\s*(\d{1,2}\s*[:hg]\s*(?:\d{2})?))?/gi;
+
+  for (const shortMatch of targetText.matchAll(shortRegex)) {
+    const day = Number(shortMatch[2]);
+    const month = Number(shortMatch[3]);
     let year = referenceDate.getFullYear();
-    const hour = shortMatch[3] ? Number(shortMatch[3]) : 8;
-    const min = shortMatch[4] ? Number(shortMatch[4]) : 30;
+    if (!isValidCalendarDate(year, month, day)) continue;
+
+    const fullPrefixTime = parseTimePair(shortMatch[0].split(`${day}/${month}`)[0] ?? '');
+    const timeAfter = shortMatch[4] ? parseTimePair(shortMatch[4]) : null;
+    const timeBefore = shortMatch[1] ? parseTimePair(shortMatch[1]) : fullPrefixTime;
+    const resolvedTime = timeAfter ?? timeBefore;
+    const hour = resolvedTime?.hour ?? opts.defaultHour ?? 8;
+    const min = resolvedTime?.min ?? opts.defaultMinute ?? 30;
 
     // Cross-year rollover: e.g. "05/01" parsed in December -> next year
-    if (isValidCalendarDate(year, month, day)) {
-      const candidateMs = Date.UTC(year, month - 1, day);
-      const refMs = Date.UTC(
-        referenceDate.getFullYear(),
-        referenceDate.getMonth(),
-        referenceDate.getDate(),
-      );
-      if (refMs - candidateMs > 120 * 86_400_000) {
-        year += 1;
-      }
-      if (isValidCalendarDate(year, month, day)) {
-        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
-      }
+    const candidateMs = Date.UTC(year, month - 1, day);
+    const refMs = Date.UTC(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth(),
+      referenceDate.getDate(),
+    );
+    if (refMs - candidateMs > 120 * 86_400_000) {
+      year += 1;
     }
+    return buildIsoFromParts(year, month, day, hour, min);
   }
 
   return undefined;
@@ -154,24 +213,48 @@ export function extractEventAndDeadlineDates(
   text: string,
   referenceDate = new Date(),
 ): { eventStartAt?: string; deadlineAt?: string } {
-  const deadlineSentence = text.match(
-    /(?:hạn\s*(?:đăng\s*ký|đk|nộp|chót|cuối|đóng\s*form)|đóng\s*form|deadline|trước\s*ngày)[^\n.;]{0,70}/i,
+  const deadlineClause = text.match(
+    /(?:hạn\s*(?:đăng\s*ký|đk|nộp|chót|cuối|đóng\s*form)|đóng\s*form|deadline|chậm\s*nhất|trước\s*(?:\d{1,2}\s*[:hg]|ngày)|đến\s*hết(?:\s*ngày)?)[^\n.;]{0,90}/i,
   )?.[0];
-  const eventSentence = text.match(
-    /(?:diễn\s*ra|tổ\s*chức|khai\s*mạc|thời\s*gian\s*(?:tổ\s*chức|học\s*bù|thi)?|vào\s*lúc|bắt\s*đầu)[^\n.;]{0,70}/i,
+  const eventClause = text.match(
+    /(?:diễn\s*ra|tổ\s*chức|khai\s*mạc|thời\s*gian\s*(?:tổ\s*chức|học\s*bù|thi)|bắt\s*đầu\s*(?:lúc|vào)|vào\s*lúc)[^\n.;]{0,90}/i,
   )?.[0];
 
-  const deadlineAt = deadlineSentence
-    ? extractVietnameseDateIso(deadlineSentence, referenceDate)
+  const deadlineAt = deadlineClause
+    ? extractVietnameseDateIso(deadlineClause, referenceDate, {
+        defaultHour: 23,
+        defaultMinute: 59,
+        preferEndOfRange: true,
+      })
     : undefined;
-  const eventStartAt = eventSentence
-    ? extractVietnameseDateIso(eventSentence, referenceDate)
+  const eventStartAt = eventClause
+    ? extractVietnameseDateIso(eventClause, referenceDate, {
+        defaultHour: 8,
+        defaultMinute: 0,
+        preferEndOfRange: false,
+      })
     : undefined;
 
   if (deadlineAt || eventStartAt) {
     return { deadlineAt, eventStartAt };
   }
 
-  const single = extractVietnameseDateIso(text, referenceDate);
-  return { eventStartAt: single };
+  const looksLikeDeadline =
+    /(?:hạn|deadline|nộp\s*bài|nộp\s*minh\s*chứng|đóng\s*học\s*phí|đăng\s*ký|chậm\s*nhất|trước\s*\d)/i.test(
+      text,
+    );
+  if (looksLikeDeadline) {
+    const dl = extractVietnameseDateIso(text, referenceDate, {
+      defaultHour: 23,
+      defaultMinute: 59,
+      preferEndOfRange: true,
+    });
+    return dl ? { deadlineAt: dl } : {};
+  }
+
+  const single = extractVietnameseDateIso(text, referenceDate, {
+    defaultHour: 8,
+    defaultMinute: 30,
+  });
+  return single ? { eventStartAt: single } : {};
 }

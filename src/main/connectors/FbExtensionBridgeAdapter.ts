@@ -10,6 +10,7 @@ import {
   parsePortalExamsHtml,
   parsePortalGradesHtml,
   parsePortalTimetableHtml,
+  parsePortalTuitionHtml,
 } from './HcmusPortalAdapter';
 
 const FbPostPayloadSchema = z.object({
@@ -29,6 +30,23 @@ const PortalSnapshotSchema = z.object({
   kind: z.enum(['TIMETABLE', 'EXAMS', 'GRADES', 'AUTO']),
   html: z.string().min(10),
   semester: z.string().optional(),
+});
+
+const MoodleEventsPayloadSchema = z.object({
+  baseUrl: z.string().optional(),
+  source: z.enum(['HCMUS_MOODLE', 'FIT_MOODLE']).optional(),
+  events: z.array(
+    z.object({
+      id: z.union([z.string(), z.number()]),
+      name: z.string().min(1),
+      description: z.string().optional(),
+      timesort: z.number().optional(),
+      timestart: z.number().optional(),
+      eventtype: z.string().optional(),
+      url: z.string().optional(),
+      courseShortname: z.string().optional(),
+    }),
+  ),
 });
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -187,9 +205,62 @@ export class FbExtensionBridgeAdapter {
               imported += grades.length;
             }
           }
+          if (payload.kind === 'AUTO') {
+            const tuition = parsePortalTuitionHtml(payload.html);
+            for (const item of tuition) {
+              const ctx = await this.pipeline.ingest(item);
+              if (!ctx.shouldStop) imported++;
+            }
+          }
 
           if (imported > 0) {
             this.onPortalDataUpdated?.();
+          }
+
+          sendJson(res, 200, { ok: true, imported });
+          return;
+        }
+
+        if (req.method === 'POST' && url.pathname === '/api/ingest/moodle-events') {
+          const rawBody = await readJsonBody(req);
+          const payload = MoodleEventsPayloadSchema.parse(rawBody);
+          const base = payload.baseUrl || 'https://courses.hcmus.edu.vn';
+          const source =
+            payload.source ??
+            (base.includes('fit.hcmus') ? 'FIT_MOODLE' : 'HCMUS_MOODLE');
+          let imported = 0;
+
+          for (const ev of payload.events) {
+            const evType = (ev.eventtype ?? '').toLowerCase();
+            if (evType === 'open' || evType === 'gradingdue') continue;
+            const ts = ev.timesort || ev.timestart;
+            if (!ts) continue;
+            const iso = new Date(ts * 1000).toISOString();
+            const ctx = await this.pipeline.ingest({
+              externalId: `ext-moodle-${ev.id}`,
+              source,
+              title: ev.courseShortname
+                ? `[${ev.courseShortname}] ${ev.name}`
+                : ev.name,
+              rawContent: (ev.description ?? ev.name)
+                .replace(/<[^>]+>/g, ' ')
+                .replace(/\s+/g, ' ')
+                .trim(),
+              courseCode: ev.courseShortname,
+              publishedAt: iso,
+              deadlineAt: iso,
+              sourceUrl: ev.url ?? base,
+              preDetectedCategory: 'DEADLINE',
+              tags: [
+                source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle',
+                ...(ev.courseShortname ? [ev.courseShortname] : []),
+              ],
+            });
+            if (!ctx.shouldStop) imported++;
+          }
+
+          if (imported > 0) {
+            this.ingestedCount += imported;
           }
 
           sendJson(res, 200, { ok: true, imported });

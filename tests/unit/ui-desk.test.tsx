@@ -59,6 +59,9 @@ describe('USTODATE Pixel Study Desk UI', () => {
     );
     await waitFor(() => {
       expect(
+        screen.getByRole('button', { name: 'Đăng nhập FIT Moodle' }),
+      ).toBeInTheDocument();
+      expect(
         screen.getByPlaceholderText(/Dán mã courses\.fit\.hcmus\.edu\.vn/i),
       ).toBeInTheDocument();
     });

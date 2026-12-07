@@ -9,7 +9,11 @@ const DEFAULT_GROUPS = [
 const BRIDGE_BASE = 'http://127.0.0.1:47821';
 
 interface BridgeMessage {
-  type: 'PING_APP' | 'PUSH_FB_POST' | 'PUSH_PORTAL_SNAPSHOT';
+  type:
+    | 'PING_APP'
+    | 'PUSH_FB_POST'
+    | 'PUSH_PORTAL_SNAPSHOT'
+    | 'PUSH_MOODLE_EVENTS';
   payload?: unknown;
 }
 
@@ -75,6 +79,23 @@ chrome.runtime.onMessage.addListener(
             body: JSON.stringify(message.payload),
           });
           const data = await res.json();
+          sendResponse({ ok: res.ok, data });
+          return;
+        }
+
+        if (message.type === 'PUSH_MOODLE_EVENTS') {
+          const res = await fetch(`${BRIDGE_BASE}/api/ingest/moodle-events`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-USTODATE-Token': cfg.token,
+            },
+            body: JSON.stringify(message.payload),
+          });
+          const data = await res.json();
+          if (res.ok && data.imported > 0) {
+            await incrementSyncedCount();
+          }
           sendResponse({ ok: res.ok, data });
           return;
         }

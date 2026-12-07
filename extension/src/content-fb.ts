@@ -79,10 +79,19 @@ function detectAuthorRoleAndPin(article: Element, authorText: string): {
 }
 
 function extractPostInfo(article: Element): ExtractedPostInfo | null {
-  const msgEl =
-    article.querySelector('[data-ad-preview="message"]') ??
-    article.querySelector('[dir="auto"]');
-  const content = (msgEl?.textContent ?? article.textContent ?? '').trim();
+  const msgEl = article.querySelector('[data-ad-preview="message"]');
+  let content = (msgEl?.textContent ?? '').trim();
+  if (content.length < 30) {
+    // Collect top-level text blocks inside post while ignoring comment reply boxes
+    const chunks = Array.from(article.querySelectorAll('[dir="auto"]'))
+      .filter((el) => !el.closest('form, [aria-label*="bình luận"], [aria-label*="comment"]'))
+      .map((el) => el.textContent?.trim() ?? '')
+      .filter((t) => t.length >= 12);
+    content = Array.from(new Set(chunks)).join('\n');
+  }
+  if (content.length < 30) {
+    content = (article.textContent ?? '').trim();
+  }
   if (content.length < 30) return null;
 
   const linkEl = article.querySelector<HTMLAnchorElement>(
@@ -110,7 +119,7 @@ function injectPinButton(article: Element, groupName: string): void {
   const btn = document.createElement('button');
   btn.textContent = 'Ghim về USTODATE';
   btn.style.cssText =
-    'margin:6px 0;padding:5px 10px;border:1.5px solid #243238;border-radius:6px;background:#fff3b8;color:#243238;font-weight:600;font-size:12px;cursor:pointer;box-shadow:2px 2px 0 #cbbfa9;';
+    'margin:6px 0;padding:5px 10px;border:1.5px solid #1d3668;border-radius:5px;background:#fef0b8;color:#1b2d52;font-weight:700;font-size:12px;cursor:pointer;box-shadow:2px 2px 0 #cfc2ae;';
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();

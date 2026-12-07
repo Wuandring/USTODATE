@@ -686,6 +686,14 @@ export class AcademicRepository {
       if (deadlineKey && eventKey && deadlineKey !== eventKey) {
         pushEntry(deadlineKey, { item, milestoneType: 'DEADLINE_MILESTONE' });
         pushEntry(eventKey, { item, milestoneType: 'EVENT_OCCURRENCE' });
+      } else if (
+        deadlineKey &&
+        (!eventKey ||
+          item.category === 'DEADLINE' ||
+          item.category === 'HOC_PHI' ||
+          item.category === 'DRL')
+      ) {
+        pushEntry(deadlineKey, { item, milestoneType: 'DEADLINE_MILESTONE' });
       } else if (eventKey) {
         pushEntry(eventKey, { item, milestoneType: 'EVENT_OCCURRENCE' });
       } else if (deadlineKey) {

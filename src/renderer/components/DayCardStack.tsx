@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { toVietnamDateKey } from '../../shared/date-utils';
+import { todayVietnamDateKey, toVietnamDateKey } from '../../shared/date-utils';
 import {
   CATEGORY_LABELS_VI,
   SOURCE_LABELS_VI,
@@ -98,13 +98,43 @@ function categoryAccentColor(cat: UnifiedAcademicItem['category']): string {
 
 function formatCountdownVi(isoStr?: string): string | null {
   if (!isoStr) return null;
-  const diffMs = new Date(isoStr).getTime() - Date.now();
-  if (Number.isNaN(diffMs)) return null;
-  const hours = Math.round(diffMs / 3_600_000);
-  if (hours < 0) return 'Đã qua hạn';
-  if (hours < 24) return `Còn ${Math.max(1, hours)} giờ`;
-  const days = Math.ceil(hours / 24);
-  return `Còn ${days} ngày`;
+  const targetMs = new Date(isoStr).getTime();
+  if (Number.isNaN(targetMs)) return null;
+  const diffMs = targetMs - Date.now();
+  if (diffMs < 0) return 'Đã qua hạn';
+  const totalHours = diffMs / 3_600_000;
+  if (totalHours < 1) return 'Còn dưới 1 giờ';
+  if (totalHours < 24) return `Còn ${Math.floor(totalHours)} giờ`;
+
+  const todayKey = todayVietnamDateKey();
+  const targetKey = toVietnamDateKey(isoStr);
+  const diffDays = Math.round(
+    (new Date(`${targetKey}T00:00:00Z`).getTime() -
+      new Date(`${todayKey}T00:00:00Z`).getTime()) /
+      86_400_000,
+  );
+  return diffDays <= 1 ? 'Ngày mai' : `Còn ${diffDays} ngày`;
+}
+
+function formatExactViDateTime(isoStr?: string): string | null {
+  if (!isoStr) return null;
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour12: false,
+    }).formatToParts(d);
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+    return `${get('hour')}:${get('minute')} · ${get('day')}/${get('month')}/${get('year')}`;
+  } catch {
+    return toVietnamDateKey(isoStr);
+  }
 }
 
 function formatOverrideLabel(ovr: ScheduleOverrideItem): string {
@@ -378,9 +408,11 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
       {/* Announcements / Mail / Seminars / Tuition / Deadlines */}
       {entries.map(({ item, milestoneType }, idx) => {
         const isDeadlineView = milestoneType === 'DEADLINE_MILESTONE';
-        const countdown = formatCountdownVi(
-          isDeadlineView ? item.deadlineAt : item.eventStartAt,
-        );
+        const targetIso = isDeadlineView
+          ? item.deadlineAt
+          : (item.eventStartAt ?? item.deadlineAt);
+        const countdown = formatCountdownVi(targetIso);
+        const exactTime = formatExactViDateTime(targetIso);
         return (
           <article
             key={`${item.id}-${milestoneType}`}
@@ -410,6 +442,12 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
             </div>
 
             <h3 className="text-[15.5px] font-semibold leading-snug">{item.title}</h3>
+
+            {exactTime && (item.deadlineAt || item.eventStartAt) && (
+              <p className="font-mono-px text-[12px] font-semibold text-[var(--ink-muted)]">
+                {isDeadlineView ? `Hạn chót: ${exactTime}` : `Thời gian: ${exactTime}`}
+              </p>
+            )}
 
             <p className="text-[14px] font-normal leading-relaxed">{item.summary}</p>
 

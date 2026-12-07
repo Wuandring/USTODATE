@@ -42,7 +42,7 @@ export interface UstodateBridgeApi {
   triggerSyncAll(): Promise<SyncStatusOverview>;
   getSyncStatus(): Promise<SyncStatusOverview>;
   openInteractiveAuth(
-    channel: 'MOODLE' | 'PORTAL' | 'OUTLOOK',
+    channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK',
   ): Promise<{ ok: boolean; message: string }>;
   ingestLocalFiles(
     filePaths: string[],
