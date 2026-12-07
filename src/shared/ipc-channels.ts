@@ -16,6 +16,7 @@ export const IPC_CHANNELS = {
   OPEN_INTERACTIVE_AUTH: 'ustodate:open-interactive-auth',
   INGEST_LOCAL_FILES: 'ustodate:ingest-local-files',
   OPEN_EXTERNAL_URL: 'ustodate:open-external-url',
+  TEST_GENERAL_MOODLE: 'ustodate:test-general-moodle',
   TEST_FIT_MOODLE: 'ustodate:test-fit-moodle',
   REVEAL_EXTENSION_FOLDER: 'ustodate:reveal-extension-folder',
   UPSERT_SCHEDULE_OVERRIDE: 'ustodate:upsert-schedule-override',

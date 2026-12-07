@@ -97,16 +97,19 @@ export const AcademicSheetsView: React.FC<AcademicSheetsViewProps> = ({
             </p>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {exams.map((ex) => {
+              {exams.map((ex, idx) => {
                 const remain = daysUntil(ex.examDate);
                 return (
                   <article
                     key={ex.id}
-                    className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-1"
-                    style={{
-                      backgroundColor: 'var(--paper-soft)',
-                      borderLeft: '4px solid #D6336C',
-                    }}
+                    className="px-stagger-card p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-1"
+                    style={
+                      {
+                        '--stagger-idx': idx,
+                        backgroundColor: 'var(--paper-soft)',
+                        borderLeft: '4px solid #9333EA',
+                      } as React.CSSProperties
+                    }
                   >
                     <div className="flex items-center justify-between gap-2 text-[12px] font-semibold text-[var(--ink-muted)]">
                       <span>{ex.examType === 'GIUA_KY' ? 'Giữa kỳ' : 'Cuối kỳ'}</span>

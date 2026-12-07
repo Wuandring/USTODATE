@@ -16,6 +16,7 @@ interface SettingsNotebookViewProps {
   onOpenAuth: (channel: 'PORTAL' | 'OUTLOOK') => Promise<void>;
   onSyncAll: () => Promise<void>;
   onOpenUrl: (url: string) => void;
+  onTestGeneralMoodle: () => Promise<{ ok: boolean; message: string }>;
   onTestFitMoodle: () => Promise<{ ok: boolean; message: string }>;
   onRevealExtensionFolder: () => Promise<void>;
 }
@@ -39,12 +40,23 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   onOpenAuth,
   onSyncAll,
   onOpenUrl,
+  onTestGeneralMoodle,
   onTestFitMoodle,
   onRevealExtensionFolder,
 }) => {
   const [preferredCampus, setPreferredCampus] = useState(settings.preferredCampus);
   const [geminiKey, setGeminiKey] = useState('');
+  const [generalMoodleUrl, setGeneralMoodleUrl] = useState(
+    settings.generalMoodleUrl ?? 'https://courses.hcmus.edu.vn',
+  );
+  const [generalMoodleToken, setGeneralMoodleToken] = useState('');
+  const [generalMoodleTestMsg, setGeneralMoodleTestMsg] = useState('');
+
+  const [enableFitMoodle, setEnableFitMoodle] = useState(
+    Boolean(settings.enableFitMoodle || settings.hasMoodleToken),
+  );
   const [moodleToken, setMoodleToken] = useState('');
+  const [fitMoodleTestMsg, setFitMoodleTestMsg] = useState('');
   const [moodleUsername, setMoodleUsername] = useState(
     settings.moodleUsername ?? '',
   );
@@ -69,7 +81,6 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     'GIANG_VIEN',
   ]);
   const [statusNotice, setStatusNotice] = useState('');
-  const [moodleTestMsg, setMoodleTestMsg] = useState('');
 
   const flashNotice = (msg: string) => {
     setStatusNotice(msg);
@@ -84,6 +95,9 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
   const getStatusFor = (src: string) =>
     syncStatus?.connectors.find((c) => c.source === src);
+
+  const normalizedGeneralUrl =
+    generalMoodleUrl.trim().replace(/\/+$/, '') || 'https://courses.hcmus.edu.vn';
 
   const handleSaveAll = async () => {
     const lecturerEmails = lecturerText
@@ -105,16 +119,22 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
     const secretPayload: SecretUpdatePayload = {};
     if (geminiKey.trim()) secretPayload.geminiApiKey = geminiKey.trim();
+    if (generalMoodleToken.trim()) {
+      secretPayload.generalMoodleToken = generalMoodleToken.trim();
+    }
     if (moodleToken.trim()) secretPayload.moodleToken = moodleToken.trim();
 
     if (Object.keys(secretPayload).length > 0) {
       await onSaveSecrets(secretPayload);
       setGeminiKey('');
+      setGeneralMoodleToken('');
       setMoodleToken('');
     }
 
     await onSaveSettings({
       preferredCampus,
+      generalMoodleUrl: normalizedGeneralUrl,
+      enableFitMoodle,
       moodleUsername: moodleUsername.trim() || undefined,
       lecturerEmails,
       pinnedFbGroups,
@@ -132,14 +152,28 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     flashNotice('Đã lưu cài đặt.');
   };
 
-  const handleSaveAndTestMoodle = async () => {
+  const handleSaveAndTestGeneralMoodle = async () => {
+    await onSaveSettings({ generalMoodleUrl: normalizedGeneralUrl });
+    if (generalMoodleToken.trim()) {
+      await onSaveSecrets({ generalMoodleToken: generalMoodleToken.trim() });
+      setGeneralMoodleToken('');
+    }
+    setGeneralMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Trường...');
+    const res = await onTestGeneralMoodle();
+    setGeneralMoodleTestMsg(
+      res.ok ? `Kết nối thành công: ${res.message}` : `Chưa nối được: ${res.message}`,
+    );
+  };
+
+  const handleSaveAndTestFitMoodle = async () => {
+    await onSaveSettings({ enableFitMoodle: true });
     if (moodleToken.trim()) {
       await onSaveSecrets({ moodleToken: moodleToken.trim() });
       setMoodleToken('');
     }
-    setMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Khoa...');
+    setFitMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Khoa CNTT...');
     const res = await onTestFitMoodle();
-    setMoodleTestMsg(
+    setFitMoodleTestMsg(
       res.ok ? `Kết nối thành công: ${res.message}` : `Chưa nối được: ${res.message}`,
     );
   };
@@ -148,7 +182,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     <div className="flex flex-col gap-4">
       {statusNotice && (
         <div
-          className="px-panel px-4 py-2.5 text-[13.5px] font-semibold"
+          className="px-panel px-banner-slide px-4 py-2.5 text-[13.5px] font-semibold"
           style={{ backgroundColor: 'var(--sticky-mint)' }}
         >
           {statusNotice}
@@ -156,13 +190,13 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Column 1: Friendly Guide to Connect Real School Channels */}
+        {/* Column 1: Friendly Guide to Connect Real School Channels (All HCMUS Faculties) */}
         <section className="px-panel p-4 md:p-5 lg:col-span-7 flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line-subtle)]">
             <div>
               <h1 className="text-[18px] font-bold">Kết nối các kênh thông tin của trường</h1>
               <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
-                Chỉ cần thiết lập một lần, từ sau ứng dụng sẽ tự động cập nhật bài và hạn nộp mới
+                Dành cho sinh viên tất cả các khoa ĐH KHTN — chỉ cần nối một lần để tự động cập nhật
               </p>
             </div>
             <button
@@ -174,66 +208,140 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </button>
           </div>
 
-          {/* Step 1: FIT Moodle */}
+          {/* Step 1: General HCMUS Moodle (Primary for all faculties) + Optional FIT Moodle */}
           <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
-                1. Moodle Khoa CNTT (bài tập, đồ án, deadline)
+                1. Moodle Trường (courses.hcmus.edu.vn — dùng cho mọi khoa)
               </h2>
               <span
                 className="font-mono-px text-[11.5px] font-semibold px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)]"
                 style={{
                   backgroundColor:
-                    settings.hasMoodleToken || getStatusFor('FIT_MOODLE')?.connected
+                    settings.hasGeneralMoodleToken ||
+                    getStatusFor('HCMUS_MOODLE')?.connected
                       ? 'var(--sticky-mint)'
                       : 'var(--paper-cream)',
                 }}
               >
-                {settings.hasMoodleToken ? 'Đã kết nối' : 'Chưa nối'}
+                {settings.hasGeneralMoodleToken ? 'Đã kết nối' : 'Chưa nối'}
               </span>
             </div>
             <ol className="text-[13px] text-[var(--ink-muted)] list-decimal pl-5 space-y-0.5">
               <li>
-                Bấm <strong className="text-[var(--ink-outline)]">Mở trang lấy mã</strong> rồi đăng nhập bằng email trường.
+                Kiểm tra địa chỉ Moodle bên dưới (mặc định{' '}
+                <code className="font-mono-px">courses.hcmus.edu.vn</code>, có thể đổi nếu khoa bạn dùng trang riêng).
               </li>
               <li>
-                Tìm dòng <strong className="text-[var(--ink-outline)]">Moodle mobile web service</strong>, bấm <em>Tái lập</em> để hiện mã khóa rồi dán vào ô bên dưới.
+                Bấm <strong className="text-[var(--ink-outline)]">Mở trang lấy mã</strong> rồi đăng nhập bằng tài khoản sinh viên trường.
+              </li>
+              <li>
+                Tìm dòng <strong className="text-[var(--ink-outline)]">Moodle mobile web service</strong>, sao chép mã khóa rồi dán vào đây.
               </li>
             </ol>
-            <div className="flex flex-wrap gap-2 items-center pt-1">
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <input
+                type="text"
+                aria-label="Địa chỉ Moodle Trường"
+                value={generalMoodleUrl}
+                onChange={(e) => setGeneralMoodleUrl(e.target.value)}
+                placeholder="https://courses.hcmus.edu.vn"
+                className="px-input sm:w-56 text-[12.5px]"
+              />
               <input
                 type="password"
-                value={moodleToken}
-                onChange={(e) => setMoodleToken(e.target.value)}
+                aria-label="Mã Moodle Trường"
+                value={generalMoodleToken}
+                onChange={(e) => setGeneralMoodleToken(e.target.value)}
                 placeholder={
-                  settings.hasMoodleToken
-                    ? '•••••••••••• (đã lưu — dán mã mới nếu cần đổi)'
-                    : 'Dán mã Moodle vào đây...'
+                  settings.hasGeneralMoodleToken
+                    ? '•••••••••••• (đã lưu — dán mới nếu cần đổi)'
+                    : 'Dán mã Moodle Trường vào đây...'
                 }
-                className="px-input flex-1 min-w-[210px]"
+                className="px-input flex-1 min-w-[190px]"
               />
+            </div>
+
+            <div className="flex flex-wrap gap-2 items-center">
               <button
                 type="button"
-                onClick={() =>
-                  onOpenUrl('https://courses.fit.hcmus.edu.vn/user/managetoken.php')
-                }
+                onClick={() => onOpenUrl(`${normalizedGeneralUrl}/user/managetoken.php`)}
                 className="px-btn text-[12.5px]"
               >
                 Mở trang lấy mã
               </button>
               <button
                 type="button"
-                onClick={() => void handleSaveAndTestMoodle()}
+                onClick={() => void handleSaveAndTestGeneralMoodle()}
                 className="px-btn px-btn-primary text-[12.5px]"
               >
                 Lưu &amp; Kiểm tra
               </button>
             </div>
-            {moodleTestMsg && (
+            {generalMoodleTestMsg && (
               <p className="text-[12.5px] font-medium text-[var(--ink-outline)]">
-                {moodleTestMsg}
+                {generalMoodleTestMsg}
               </p>
             )}
+
+            {/* Optional Add-on for FIT Students */}
+            <div className="mt-1.5 pt-2 border-t border-dashed border-[var(--line-subtle)] flex flex-col gap-2">
+              <label className="flex items-center justify-between gap-2 text-[13px] cursor-pointer">
+                <span className="font-medium">
+                  Dùng thêm Moodle riêng của Khoa CNTT (<code className="font-mono-px">courses.fit.hcmus.edu.vn</code>)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={enableFitMoodle}
+                  onChange={async (e) => {
+                    const checked = e.target.checked;
+                    setEnableFitMoodle(checked);
+                    await onSaveSettings({ enableFitMoodle: checked });
+                  }}
+                />
+              </label>
+
+              {enableFitMoodle && (
+                <div className="flex flex-col gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <input
+                      type="password"
+                      aria-label="Mã Moodle Khoa CNTT"
+                      value={moodleToken}
+                      onChange={(e) => setMoodleToken(e.target.value)}
+                      placeholder={
+                        settings.hasMoodleToken
+                          ? '•••••••••••• (đã lưu mã FIT Moodle)'
+                          : 'Dán mã courses.fit.hcmus.edu.vn...'
+                      }
+                      className="px-input flex-1 min-w-[200px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenUrl('https://courses.fit.hcmus.edu.vn/user/managetoken.php')
+                      }
+                      className="px-btn text-[12.5px]"
+                    >
+                      Mở trang lấy mã FIT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveAndTestFitMoodle()}
+                      className="px-btn px-btn-primary text-[12.5px]"
+                    >
+                      Lưu &amp; Kiểm tra FIT
+                    </button>
+                  </div>
+                  {fitMoodleTestMsg && (
+                    <p className="text-[12.5px] font-medium text-[var(--ink-outline)]">
+                      {fitMoodleTestMsg}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Step 2 & 3: Outlook + Portal */}
@@ -293,17 +401,17 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </div>
             <ol className="text-[13px] text-[var(--ink-muted)] list-decimal pl-5 space-y-0.5">
               <li>
-                Trên Chrome hoặc Edge, gõ <code className="font-mono-px">chrome://extensions</code> trên thanh địa chỉ, bật mục <strong className="text-[var(--ink-outline)]">Chế độ dành cho nhà phát triển (Developer mode)</strong> ở góc phải.
+                Trên Chrome hoặc Edge, gõ <code className="font-mono-px">chrome://extensions</code> trên thanh địa chỉ, bật mục <strong className="text-[var(--ink-outline)]">Developer mode</strong> ở góc phải.
               </li>
               <li>
-                Bấm <strong className="text-[var(--ink-outline)]">Load unpacked (Tải tiện ích đã giải nén)</strong> và chọn thư mục <code className="font-mono-px">extension</code> vừa mở ra.
+                Bấm <strong className="text-[var(--ink-outline)]">Load unpacked</strong> và chọn thư mục <code className="font-mono-px">extension</code> vừa mở ra.
               </li>
               <li>
                 Bấm vào biểu tượng tiện ích, nhập mã ghép nối{' '}
                 <strong className="font-mono-px text-[var(--ink-outline)]">
                   {settings.extensionPairToken}
                 </strong>{' '}
-                — hệ thống sẽ tự nhận biết bài thông báo chính thức (kể cả từ nick cá nhân) và bỏ qua bài hỏi đáp.
+                — hệ thống tự giữ bài thông báo chính thức (kể cả từ nick cá nhân) và bỏ qua bài hỏi đáp.
               </li>
             </ol>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -327,7 +435,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </div>
           </div>
 
-          {/* Step 5: Public Web + Optional Gemini */}
+          {/* Step 5: Public School Web + Optional Gemini */}
           <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
@@ -338,7 +446,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               </span>
             </div>
             <p className="text-[13px] text-[var(--ink-muted)]">
-              Tin từ trang CTSV và Khoa CNTT được lấy tự động không cần tài khoản. Nếu muốn tóm tắt mail dài hoặc file PDF/Word mượt hơn, bạn có thể tạo khóa miễn phí tại Google AI Studio rồi dán vào đây:
+              Tin từ trang chủ HCMUS và Phòng CTSV được lấy tự động không cần tài khoản. Nếu muốn tóm tắt mail dài hoặc file PDF/Word mượt hơn, bạn có thể tạo khóa miễn phí tại Google AI Studio rồi dán vào đây:
             </p>
             <div className="flex flex-wrap gap-2 items-center">
               <input
@@ -400,7 +508,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                       }`}
                       style={{
                         backgroundColor: active
-                          ? 'var(--sticky-butter)'
+                          ? 'var(--accent-active)'
                           : 'var(--paper-soft)',
                         boxShadow: 'none',
                       }}
@@ -473,6 +581,16 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </div>
 
             <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2 text-[13.5px]">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span>Dùng con trỏ chuột cánh buồm USTODATE</span>
+                <input
+                  type="checkbox"
+                  checked={settings.useCustomCursor ?? true}
+                  onChange={(e) =>
+                    void onSaveSettings({ useCustomCursor: e.target.checked })
+                  }
+                />
+              </label>
               <label className="flex items-center justify-between cursor-pointer">
                 <span>Tự mở chạy nền khi bật máy Windows</span>
                 <input

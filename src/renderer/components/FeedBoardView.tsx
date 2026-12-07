@@ -97,7 +97,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filtered.map((item) => {
+          {filtered.map((item, idx) => {
             const targetDate = toVietnamDateKey(
               item.deadlineAt ?? item.eventStartAt ?? item.publishedAt,
             );
@@ -105,13 +105,16 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
             return (
               <article
                 key={item.id}
-                className="p-4 rounded-[4px] border border-[var(--line-subtle)] flex flex-col justify-between gap-3"
-                style={{
-                  backgroundColor: item.isRead
-                    ? 'var(--paper-soft)'
-                    : 'var(--paper-cream)',
-                  opacity: item.isRead ? 0.8 : 1,
-                }}
+                className="px-stagger-card p-4 rounded-[4px] border border-[var(--line-subtle)] flex flex-col justify-between gap-3"
+                style={
+                  {
+                    '--stagger-idx': idx,
+                    backgroundColor: item.isRead
+                      ? 'var(--paper-soft)'
+                      : 'var(--paper-cream)',
+                    opacity: item.isRead ? 0.8 : 1,
+                  } as React.CSSProperties
+                }
               >
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">

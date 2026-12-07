@@ -19,13 +19,17 @@ import {
   LocketDeskCalendar,
 } from './components/LocketDeskCalendar';
 import {
-  PixelDeskLogo,
-  PixelPlantPot,
   PixelSearchIcon,
+  UstodateLogoMark,
+  UstodatePixelWordmark,
 } from './components/PixelSprites';
 import { SettingsNotebookView } from './components/SettingsNotebookView';
 import { SpotlightSearchModal } from './components/SpotlightSearchModal';
 import { getBridge } from './lib/bridge';
+import {
+  SAIL_CURSOR_DEFAULT,
+  SAIL_CURSOR_POINTER,
+} from './lib/sailCursor';
 
 type DeskTab = 'CALENDAR' | 'FEED' | 'ACADEMIC' | 'SETTINGS';
 
@@ -117,6 +121,14 @@ export const App: React.FC = () => {
   }, [bridge, refreshAll]);
 
   const themeMode = settings?.themeMode ?? 'MORNING';
+  const useCustomCursor = settings?.useCustomCursor ?? true;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--cursor-sail-default', SAIL_CURSOR_DEFAULT);
+    root.style.setProperty('--cursor-sail-pointer', SAIL_CURSOR_POINTER);
+    root.setAttribute('data-cursor', useCustomCursor ? 'sail' : 'system');
+  }, [useCustomCursor]);
 
   const selectedDayCell = useMemo(() => {
     return (
@@ -174,6 +186,7 @@ export const App: React.FC = () => {
   return (
     <div
       data-theme={themeMode}
+      data-cursor={useCustomCursor ? 'sail' : 'system'}
       className="indie-desk-backdrop p-3 md:p-5"
       onDragOver={(e) => {
         e.preventDefault();
@@ -186,12 +199,16 @@ export const App: React.FC = () => {
         {/* Single Unified Top Bar */}
         <header className="px-panel px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-3.5">
-            <div className="flex items-center gap-2">
-              <PixelDeskLogo size={26} />
-              <span className="font-mono-px text-[16px] font-bold tracking-tight">
-                USTODATE
-              </span>
-              <PixelPlantPot size={18} />
+            <div className="px-brand-lockup flex items-center gap-2.5 select-none">
+              <UstodateLogoMark
+                height={30}
+                syncing={Boolean(syncStatus?.isSyncing)}
+              />
+              <UstodatePixelWordmark
+                height={14}
+                isNight={themeMode === 'NIGHT_LAMP'}
+              />
+              <span className="sr-only">USTODATE</span>
             </div>
 
             <nav className="px-segment-group" aria-label="Điều hướng chính">
@@ -265,7 +282,7 @@ export const App: React.FC = () => {
 
         {/* Demo Indicator & Urgent Tuition / Deadline Reminder */}
         {(settings?.useDemoData || upcomingAlerts.length > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
+          <div className="px-banner-slide flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
             {upcomingAlerts.length > 0 ? (
               <div
                 className="flex-1 min-w-[280px] px-3 py-1.5 rounded-[4px] border border-[var(--conflict-border)] flex flex-wrap items-center justify-between gap-2"
@@ -339,7 +356,7 @@ export const App: React.FC = () => {
         {/* Dropzone / Toast Feedback Banner */}
         {(isDraggingFile || toastBanner) && (
           <div
-            className="px-panel px-4 py-2 text-[13.5px] font-medium text-center"
+            className="px-panel px-banner-slide px-4 py-2 text-[13.5px] font-medium text-center"
             style={{ backgroundColor: 'var(--sticky-butter)' }}
           >
             {isDraggingFile
@@ -482,6 +499,7 @@ export const App: React.FC = () => {
                 await refreshAll();
               }}
               onOpenUrl={(url) => void bridge.openExternalUrl(url)}
+              onTestGeneralMoodle={() => bridge.testGeneralMoodleConnection()}
               onTestFitMoodle={() => bridge.testFitMoodleConnection()}
               onRevealExtensionFolder={() => bridge.revealExtensionFolder()}
             />

@@ -1,9 +1,9 @@
 const DEFAULT_TOKEN = 'ustodate-local-47821';
 const DEFAULT_GROUPS = [
-  'FIT - HCMUS Thông tin Sinh viên',
-  'Đoàn - Hội Khoa CNTT ĐH KHTN',
   'Phòng Công tác Sinh viên ĐH KHTN',
-  'KHTN - Hỏi đáp Học vụ & ĐRL',
+  'Đoàn Thanh niên - Hội Sinh viên ĐH KHTN',
+  'Thông tin Sinh viên ĐH Khoa học Tự nhiên',
+  'Sinh viên KHTN - Thông báo Học vụ & ĐRL',
 ];
 
 const BRIDGE_BASE = 'http://127.0.0.1:47821';

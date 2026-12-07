@@ -80,19 +80,19 @@ function formatCleanLocation(campus: CampusCode, locationText?: string): string 
 function categoryAccentColor(cat: UnifiedAcademicItem['category']): string {
   switch (cat) {
     case 'DRL':
-      return '#E09F1F';
-    case 'CHUYEN_DE':
-      return '#7B61FF';
-    case 'DEADLINE':
-      return '#E86A33';
-    case 'LICH_THI':
-      return '#D6336C';
-    case 'GIANG_VIEN':
-      return '#2B8A9E';
-    case 'HOC_PHI':
       return '#D97706';
+    case 'CHUYEN_DE':
+      return '#4F46E5';
+    case 'DEADLINE':
+      return '#E11D48';
+    case 'LICH_THI':
+      return '#9333EA';
+    case 'GIANG_VIEN':
+      return '#0284C7';
+    case 'HOC_PHI':
+      return '#EA580C';
     default:
-      return '#40916C';
+      return '#2563EB';
   }
 }
 
@@ -203,14 +203,17 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
       )}
 
       {/* Exams */}
-      {dayCell.exams.map((ex) => (
+      {dayCell.exams.map((ex, idx) => (
         <article
           key={ex.id}
-          className="p-3.5 rounded-[4px] border border-[var(--line-subtle)]"
-          style={{
-            backgroundColor: 'var(--paper-soft)',
-            borderLeft: '4px solid #D6336C',
-          }}
+          className="px-stagger-card p-3.5 rounded-[4px] border border-[var(--line-subtle)]"
+          style={
+            {
+              '--stagger-idx': idx,
+              backgroundColor: 'var(--paper-soft)',
+              borderLeft: '4px solid #9333EA',
+            } as React.CSSProperties
+          }
         >
           <p className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
             Thi {ex.examType === 'GIUA_KY' ? 'giữa kỳ' : 'cuối kỳ'} · {ex.startTime} (
@@ -228,7 +231,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
       ))}
 
       {/* Classes (with Sudden Override Detection & Inline Room Editor) */}
-      {dayCell.classes.map((cls) => {
+      {dayCell.classes.map((cls, idx) => {
         const isCancelled = cls.override?.overrideType === 'CANCELLED';
         const hasOverride = Boolean(cls.override);
         const isEditingRoom = editingRoomClassId === cls.id;
@@ -236,14 +239,17 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
         return (
           <article
             key={cls.id}
-            className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-1.5"
-            style={{
-              backgroundColor: hasOverride
-                ? 'var(--sticky-sky)'
-                : 'var(--paper-soft)',
-              borderLeft: `4px solid ${hasOverride ? '#0CA678' : '#40916C'}`,
-              opacity: isCancelled ? 0.72 : 1,
-            }}
+            className="px-stagger-card p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-1.5"
+            style={
+              {
+                '--stagger-idx': dayCell.exams.length + idx,
+                backgroundColor: hasOverride
+                  ? 'var(--sticky-sky)'
+                  : 'var(--paper-soft)',
+                borderLeft: `4px solid ${hasOverride ? '#0D9488' : '#2563EB'}`,
+                opacity: isCancelled ? 0.72 : 1,
+              } as React.CSSProperties
+            }
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
@@ -370,7 +376,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
       })}
 
       {/* Announcements / Mail / Seminars / Tuition / Deadlines */}
-      {entries.map(({ item, milestoneType }) => {
+      {entries.map(({ item, milestoneType }, idx) => {
         const isDeadlineView = milestoneType === 'DEADLINE_MILESTONE';
         const countdown = formatCountdownVi(
           isDeadlineView ? item.deadlineAt : item.eventStartAt,
@@ -378,11 +384,14 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
         return (
           <article
             key={`${item.id}-${milestoneType}`}
-            className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-2"
-            style={{
-              backgroundColor: 'var(--paper-soft)',
-              borderLeft: `4px solid ${categoryAccentColor(item.category)}`,
-            }}
+            className="px-stagger-card p-3.5 rounded-[4px] border border-[var(--line-subtle)] flex flex-col gap-2"
+            style={
+              {
+                '--stagger-idx': dayCell.exams.length + dayCell.classes.length + idx,
+                backgroundColor: 'var(--paper-soft)',
+                borderLeft: `4px solid ${categoryAccentColor(item.category)}`,
+              } as React.CSSProperties
+            }
           >
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
               <p className="font-medium text-[var(--ink-muted)]">

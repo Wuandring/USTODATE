@@ -1,4 +1,5 @@
 export type SourceType =
+  | 'HCMUS_MOODLE'
   | 'FIT_MOODLE'
   | 'HCMUS_PORTAL'
   | 'OUTLOOK'
@@ -249,6 +250,8 @@ export interface AppSettings {
   hasMoodleCookie?: boolean;
   generalMoodleUrl?: string;
   hasGeneralMoodleToken?: boolean;
+  enableFitMoodle?: boolean;
+  useCustomCursor?: boolean;
   extensionPairToken: string;
   customFilterRule: FilterRuleNode;
   themeMode: 'MORNING' | 'NIGHT_LAMP';

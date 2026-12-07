@@ -5,18 +5,18 @@
 }
 
 body {
-  width: 340px;
-  background: #f6e4c8;
+  width: 344px;
+  background: #eef3f9;
   font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #243238;
+  color: #142546;
   padding: 12px;
 }
 
 .desk-card {
-  background: #fffefa;
-  border: 2px solid #243238;
-  border-radius: 16px;
-  box-shadow: 0 4px 0 #cbb89d;
+  background: #ffffff;
+  border: 2px solid #1d3668;
+  border-radius: 6px;
+  box-shadow: 3px 3px 0 #b8c7dc;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -32,39 +32,42 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
 }
 
-.sprout {
-  font-size: 24px;
+.brand-icon {
+  image-rendering: pixelated;
+  flex-shrink: 0;
 }
 
 h1 {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
+  color: #1d3668;
+  letter-spacing: 0.02em;
 }
 
 .subtitle {
   font-size: 11px;
-  color: #526870;
+  color: #52637a;
 }
 
 .lamp {
   font-size: 11px;
   font-weight: 700;
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 2px solid #243238;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1.5px solid #1d3668;
 }
 
 .lamp.online {
-  background: #d8f3dc;
-  color: #1b4332;
+  background: #dcfce7;
+  color: #166534;
 }
 
 .lamp.offline {
-  background: #ffe3e3;
-  color: #7f1d1d;
+  background: #ffe4e6;
+  color: #9f1239;
 }
 
 .field-box {
@@ -80,13 +83,19 @@ label {
 
 input,
 textarea {
-  border: 2px solid #243238;
-  border-radius: 10px;
+  border: 1.5px solid #1d3668;
+  border-radius: 4px;
   padding: 7px 9px;
   font-size: 12px;
   font-family: inherit;
-  background: #f8fcfb;
-  color: #243238;
+  background: #f3f6fb;
+  color: #142546;
+}
+
+input:focus,
+textarea:focus {
+  outline: 2px solid #2563eb;
+  outline-offset: 1px;
 }
 
 .actions {
@@ -96,31 +105,36 @@ textarea {
 
 .btn {
   flex: 1;
-  border: 2px solid #243238;
-  border-radius: 10px;
+  border: 1.5px solid #1d3668;
+  border-radius: 5px;
   padding: 7px 10px;
   font-size: 12px;
   font-weight: 700;
+  color: #142546;
   cursor: pointer;
-  box-shadow: 0 3px 0 #243238;
+  box-shadow: 2px 2px 0 #b8c7dc;
 }
 
 .btn:active {
-  transform: translateY(2px);
-  box-shadow: 0 1px 0 #243238;
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0 #b8c7dc;
 }
 
 .btn.primary {
-  background: #a8e6cf;
+  background: #dbeafe;
+}
+
+.btn.primary:hover {
+  background: #bfdbfe;
 }
 
 .btn.secondary {
-  background: #fff2a6;
+  background: #f3f6fb;
 }
 
 .stats {
   font-size: 12px;
-  color: #526870;
-  border-top: 2px dashed #d8e2dc;
+  color: #52637a;
+  border-top: 1px dashed #cbd5e1;
   padding-top: 8px;
 }

@@ -6,10 +6,10 @@ const lamp = document.getElementById('status-lamp') as HTMLSpanElement;
 const syncedCountEl = document.getElementById('synced-count') as HTMLElement;
 
 const DEFAULT_GROUPS = [
-  'FIT - HCMUS Thông tin Sinh viên',
-  'Đoàn - Hội Khoa CNTT ĐH KHTN',
   'Phòng Công tác Sinh viên ĐH KHTN',
-  'KHTN - Hỏi đáp Học vụ & ĐRL',
+  'Đoàn Thanh niên - Hội Sinh viên ĐH KHTN',
+  'Thông tin Sinh viên ĐH Khoa học Tự nhiên',
+  'Sinh viên KHTN - Thông báo Học vụ & ĐRL',
 ];
 
 function checkConnection(): void {

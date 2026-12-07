@@ -347,7 +347,7 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
                 active ? 'px-btn-primary' : ''
               }`}
               style={{
-                backgroundColor: active ? 'var(--sticky-butter)' : 'var(--paper-soft)',
+                backgroundColor: active ? 'var(--accent-active)' : 'var(--paper-soft)',
               }}
             >
               {btn.pip && <PixelPip type={btn.pip} size={12} />}

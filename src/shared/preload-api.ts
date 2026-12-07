@@ -48,6 +48,7 @@ export interface UstodateBridgeApi {
     filePaths: string[],
   ): Promise<{ processed: number; titles: string[] }>;
   openExternalUrl(url: string): Promise<void>;
+  testGeneralMoodleConnection(): Promise<{ ok: boolean; message: string }>;
   testFitMoodleConnection(): Promise<{ ok: boolean; message: string }>;
   revealExtensionFolder(): Promise<void>;
   upsertScheduleOverride(

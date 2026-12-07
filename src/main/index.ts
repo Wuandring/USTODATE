@@ -13,6 +13,7 @@ import type {
 } from '../shared/types';
 import { FbExtensionBridgeAdapter } from './connectors/FbExtensionBridgeAdapter';
 import { FitMoodleMcpAdapter } from './connectors/FitMoodleMcpAdapter';
+import { HcmusMoodleAdapter } from './connectors/HcmusMoodleAdapter';
 import { HcmusPortalAdapter } from './connectors/HcmusPortalAdapter';
 import { HcmusWebFeedAdapter } from './connectors/HcmusWebFeedAdapter';
 import { OutlookMailAdapter } from './connectors/OutlookMailAdapter';
@@ -90,14 +91,19 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     false,
   );
 
+  const hcmusMoodle = new HcmusMoodleAdapter(() => ({
+    baseUrl: getCurrentSettings().generalMoodleUrl,
+    token: vault.getSecret('generalMoodleToken'),
+  }));
   const fitMoodle = FitMoodleMcpAdapter.fromCredentialStore(
     vault,
     () => getCurrentSettings().moodleUsername,
+    undefined,
+    () => Boolean(getCurrentSettings().enableFitMoodle || vault.hasSecret('moodleToken')),
   );
-  const webFeeds = new HcmusWebFeedAdapter(() => ({
-    url: getCurrentSettings().generalMoodleUrl,
-    token: vault.getSecret('generalMoodleToken'),
-  }));
+  const webFeeds = new HcmusWebFeedAdapter(() =>
+    Boolean(getCurrentSettings().enableFitMoodle),
+  );
   const portalAdapter = new HcmusPortalAdapter(repo);
   const outlookAdapter = new OutlookMailAdapter(pipeline);
 
@@ -116,7 +122,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
   );
 
   const coordinator = new SyncCoordinator(
-    [fitMoodle, webFeeds, portalAdapter, outlookAdapter],
+    [hcmusMoodle, webFeeds, portalAdapter, outlookAdapter, fitMoodle],
     pipeline,
     repo,
     eventBus,
@@ -133,6 +139,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     pipeline,
     portalAdapter,
     outlookAdapter,
+    hcmusMoodle,
     fitMoodle,
     bridge,
     coordinator,
@@ -395,6 +402,10 @@ app.whenReady().then(async () => {
     }
     return Promise.resolve();
   });
+
+  ipcMain.handle(IPC_CHANNELS.TEST_GENERAL_MOODLE, () =>
+    services.hcmusMoodle.testConnection(),
+  );
 
   ipcMain.handle(IPC_CHANNELS.TEST_FIT_MOODLE, () =>
     services.fitMoodle.testConnection(),

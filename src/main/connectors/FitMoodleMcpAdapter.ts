@@ -48,12 +48,13 @@ function extractMcpText(result: unknown): string {
  */
 export class FitMoodleMcpAdapter implements ISourceConnector {
   readonly source = 'FIT_MOODLE' as const;
-  readonly label = 'FIT@HCMUS Moodle (MCP)';
+  readonly label = 'Moodle Khoa CNTT (tùy chọn)';
   private readonly serverEntryPath: string;
 
   constructor(
     private readonly getAuthConfig: () => FitMoodleAuthConfig,
     serverEntryPath?: string,
+    private readonly isEnabled: () => boolean = () => true,
   ) {
     this.serverEntryPath = serverEntryPath ?? resolveDefaultMcpEntry();
   }
@@ -62,6 +63,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     store: SecureCredentialStore,
     getUsername: () => string | undefined,
     serverEntryPath?: string,
+    isEnabled: () => boolean = () => true,
   ): FitMoodleMcpAdapter {
     return new FitMoodleMcpAdapter(
       () => ({
@@ -72,10 +74,12 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
         baseUrl: 'https://courses.fit.hcmus.edu.vn',
       }),
       serverEntryPath,
+      isEnabled,
     );
   }
 
   isConfigured(): boolean {
+    if (!this.isEnabled()) return false;
     const auth = this.getAuthConfig();
     return Boolean(
       auth.token || auth.cookie || (auth.username && auth.password),

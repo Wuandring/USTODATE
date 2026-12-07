@@ -15,7 +15,7 @@ interface SpotlightSearchModalProps {
   onOpenUrl: (url: string) => void;
 }
 
-const QUICK_HINTS = ['chuyen de cs2', 'drl', 'cs1', 'doi phong', 'lab 03'];
+const QUICK_HINTS = ['chuyen de', 'drl', 'hoc phi', 'doi phong', 'cs2'];
 
 export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
   open,
@@ -45,11 +45,11 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 bg-black/40 backdrop-blur-[2px]"
+      className="px-modal-backdrop fixed inset-0 z-50 flex items-start justify-center pt-16 px-4 bg-black/40 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
-        className="px-panel w-full max-w-2xl p-4"
+        className="px-panel px-modal-pop w-full max-w-2xl p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 pb-3 border-b border-[var(--line-subtle)]">
@@ -83,7 +83,7 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
               key={hint}
               type="button"
               onClick={() => setQuery(hint)}
-              className="font-mono-px px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] hover:bg-[var(--sticky-butter)] cursor-pointer text-[var(--ink-outline)]"
+              className="font-mono-px px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] hover:bg-[var(--accent-active)] cursor-pointer text-[var(--ink-outline)]"
             >
               {hint}
             </button>

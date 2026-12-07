@@ -1,3 +1,5 @@
+import { toVietnamDateKey } from '../../shared/date-utils';
+import { buildCrossFacultyDemoDataset } from '../../shared/demo-dataset';
 import {
   DEFAULT_OFFICIAL_SENDERS,
   DEFAULT_PINNED_FB_GROUPS,
@@ -5,7 +7,6 @@ import {
   EXTENSION_BRIDGE_PORT,
   SMART_SEARCH_SYNONYMS,
 } from '../../shared/hcmus-constants';
-import { toVietnamDateKey } from '../../shared/date-utils';
 import type { UstodateBridgeApi } from '../../shared/preload-api';
 import type {
   AppSettings,
@@ -13,8 +14,6 @@ import type {
   CalendarDayCell,
   CalendarItemEntry,
   CampusCode,
-  CourseGradeItem,
-  ExamScheduleItem,
   ItemCategory,
   ScheduleOverrideItem,
   SearchHit,
@@ -45,22 +44,8 @@ function pad2(n: number): string {
 
 function createBrowserFallbackBridge(): UstodateBridgeApi {
   const now = new Date();
-  const dateAt = (offsetDays: number, hhmm = '08:30') => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offsetDays);
-    const ds = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
-    return { ds, iso: `${ds}T${hhmm}:00+07:00` };
-  };
-  const wedOffset = ((3 - now.getDay() + 7) % 7) || 2;
-  const thuOffset = ((4 - now.getDay() + 7) % 7) || 3;
-  const today = dateAt(0, '08:00');
-  const plus1 = dateAt(1, '23:55');
-  const plus2 = dateAt(2, '17:00');
-  const wedMinus1 = dateAt(wedOffset - 1, '22:00');
-  const wed = dateAt(wedOffset, '14:00');
-  const thu = dateAt(thuOffset, '12:30');
-  const plus6 = dateAt(6, '23:59');
-  const plus9 = dateAt(9, '07:30');
-  const plus12 = dateAt(12, '13:30');
+  const todayStr = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const demo = buildCrossFacultyDemoDataset(now);
 
   let demoEnabled = true;
   let settings: AppSettings = {
@@ -76,303 +61,29 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     lecturerEmails: [...DEFAULT_OFFICIAL_SENDERS],
     pinnedFbGroups: [...DEFAULT_PINNED_FB_GROUPS],
     trustedFbAuthors: [...DEFAULT_TRUSTED_FB_AUTHORS],
+    generalMoodleUrl: 'https://courses.hcmus.edu.vn',
+    enableFitMoodle: false,
+    useCustomCursor: true,
     extensionPairToken: `ustodate-local-${EXTENSION_BRIDGE_PORT}`,
     customFilterRule: {
       type: 'OR',
       children: [
         {
           type: 'CATEGORY',
-          categories: ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'GIANG_VIEN'],
+          categories: ['DRL', 'CHUYEN_DE', 'DEADLINE', 'LICH_THI', 'GIANG_VIEN', 'HOC_PHI'],
         },
       ],
     },
     themeMode: 'MORNING',
   };
 
-  const classes: WeeklyClassSession[] = [
-    {
-      id: 'cls-1',
-      courseCode: 'CSC10007',
-      courseName: 'Hệ điều hành',
-      dayOfWeek: 1,
-      startPeriod: 1,
-      endPeriod: 4,
-      startTime: '07:30',
-      endTime: '11:00',
-      room: 'E204',
-      campus: 'CS2',
-      lecturer: 'TS. Lê Minh Tuấn',
-      semester: 'HK1 2026-2027',
-    },
-    {
-      id: 'cls-2',
-      courseCode: 'CSC10008',
-      courseName: 'Mạng máy tính',
-      dayOfWeek: 3,
-      startPeriod: 1,
-      endPeriod: 4,
-      startTime: '07:30',
-      endTime: '11:00',
-      room: 'F102',
-      campus: 'CS2',
-      lecturer: 'ThS. Trần Hoàng Nam',
-      semester: 'HK1 2026-2027',
-    },
-    {
-      id: 'cls-3',
-      courseCode: 'CSC14003',
-      courseName: 'Nhập môn Trí tuệ nhân tạo',
-      dayOfWeek: 4,
-      startPeriod: 6,
-      endPeriod: 9,
-      startTime: '12:30',
-      endTime: '16:00',
-      room: 'E302',
-      campus: 'CS2',
-      lecturer: 'PGS.TS. Nguyễn Ngọc Thảo',
-      semester: 'HK1 2026-2027',
-    },
-    {
-      id: 'cls-4',
-      courseCode: 'CSC13002',
-      courseName: 'Nhập môn Công nghệ phần mềm',
-      dayOfWeek: 5,
-      startPeriod: 2,
-      endPeriod: 5,
-      startTime: '08:20',
-      endTime: '12:00',
-      room: 'I42',
-      campus: 'CS1',
-      lecturer: 'TS. Phạm Minh Khôi',
-      semester: 'HK1 2026-2027',
-    },
-  ];
-
-  const exams: ExamScheduleItem[] = [
-    {
-      id: 'ex-1',
-      courseCode: 'CSC10008',
-      courseName: 'Mạng máy tính',
-      examDate: plus9.ds,
-      startTime: '07:30',
-      durationMinutes: 90,
-      room: 'F201',
-      campus: 'CS2',
-      examType: 'CUOI_KY',
-      notes: 'Được mang 1 tờ A4 viết tay',
-    },
-    {
-      id: 'ex-2',
-      courseCode: 'CSC10007',
-      courseName: 'Hệ điều hành',
-      examDate: plus12.ds,
-      startTime: '13:30',
-      durationMinutes: 90,
-      room: 'I23',
-      campus: 'CS1',
-      examType: 'CUOI_KY',
-      notes: 'Thi trắc nghiệm + tự luận',
-    },
-  ];
-
-  const courses: CourseGradeItem[] = [
-    {
-      id: 'g-1',
-      semester: 'HK1 2025-2026',
-      courseCode: 'CSC10001',
-      courseName: 'Nhập môn lập trình',
-      credits: 4,
-      score10: 8.8,
-      score4: 4.0,
-      letterGrade: 'A',
-      excludedFromGpa: false,
-    },
-    {
-      id: 'g-2',
-      semester: 'HK1 2025-2026',
-      courseCode: 'BAA00011',
-      courseName: 'Giáo dục thể chất 1',
-      credits: 2,
-      score10: 8.0,
-      score4: 3.5,
-      letterGrade: 'B+',
-      excludedFromGpa: true,
-      excludeReason: 'Giáo dục thể chất (không tính GPA)',
-    },
-    {
-      id: 'g-3',
-      semester: 'HK2 2025-2026',
-      courseCode: 'CSC10002',
-      courseName: 'Kỹ thuật lập trình',
-      credits: 4,
-      score10: 9.1,
-      score4: 4.0,
-      letterGrade: 'A+',
-      excludedFromGpa: false,
-    },
-    {
-      id: 'g-4',
-      semester: 'HK2 2025-2026',
-      courseCode: 'CSC10004',
-      courseName: 'Cấu trúc dữ liệu & Giải thuật',
-      credits: 4,
-      score10: 8.6,
-      score4: 4.0,
-      letterGrade: 'A',
-      excludedFromGpa: false,
-    },
-  ];
-
-  let overrides: ScheduleOverrideItem[] = [
-    {
-      id: 'demo-ovr-1',
-      courseCode: 'CSC14003',
-      courseName: 'Nhập môn Trí tuệ nhân tạo',
-      targetDate: thu.ds,
-      overrideType: 'ROOM_CHANGE',
-      newRoom: 'E105',
-      newCampus: 'CS2',
-      note: 'Đổi phòng đột xuất từ E302 sang E105 theo thông báo giảng viên',
-    },
-  ];
-
-  let items: UnifiedAcademicItem[] = [
-    {
-      id: 'item-hp',
-      externalId: 'demo-hocphi-1',
-      source: 'HCMUS_PORTAL',
-      category: 'HOC_PHI',
-      title: '[Phòng KHTC] Hạn đóng Học phí HK1 2026-2027 & Hiệu chỉnh ĐKHP',
-      rawContent: 'Hoàn tất đóng học phí HK1 qua Portal trước 17:00.',
-      summary:
-        'Hạn chót đóng học phí HK1 trước 17:00 để không bị khóa lịch thi; kiểm tra công nợ tại cổng student.hcmus.edu.vn.',
-      senderEmail: 'khtc@hcmus.edu.vn',
-      publishedAt: today.iso,
-      deadlineAt: plus2.iso,
-      campus: 'ONLINE',
-      locationText: 'Portal Sinh viên (student.hcmus.edu.vn)',
-      registrationUrl: 'https://student.hcmus.edu.vn/',
-      sourceUrl: 'https://ctsv.hcmus.edu.vn/',
-      attachmentNames: [],
-      tags: ['Học phí', 'ĐKHP'],
-      priorityScore: 99,
-      isRead: false,
-      isPinned: true,
-      isImportant: true,
-      summarizedBy: 'LOCAL_HEURISTIC',
-      contentHash: 'hp1',
-      createdAt: today.iso,
-      updatedAt: today.iso,
-    },
-    {
-      id: 'item-1',
-      externalId: 'demo-drl-1',
-      source: 'OUTLOOK',
-      category: 'DRL',
-      title: '[CTSV] Đợt nộp minh chứng Điểm rèn luyện HK1 & Cộng điểm hoạt động',
-      rawContent: 'Chi tiết nộp minh chứng trên hệ thống hcmus.drl.vn trước hạn chót.',
-      summary:
-        'Nộp minh chứng ĐRL bổ sung trên hcmus.drl.vn cho tất cả khóa K22-K26; cộng tối đa 10đ Mục 3 khi có giấy xác nhận hoạt động khoa.',
-      senderEmail: 'diemrenluyen@hcmus.edu.vn',
-      publishedAt: today.iso,
-      deadlineAt: plus6.iso,
-      campus: 'CS2',
-      locationText: 'Phòng CTSV - CS2 Linh Trung & Online',
-      registrationUrl: 'https://hcmus.drl.vn/',
-      sourceUrl: 'https://ctsv.hcmus.edu.vn/',
-      attachmentNames: ['Ke-hoach-DRL-HK1-2026.pdf'],
-      tags: ['ĐRL', 'CTSV', 'PDF Tóm tắt'],
-      priorityScore: 96,
-      isRead: false,
-      isPinned: true,
-      isImportant: true,
-      summarizedBy: 'GEMINI',
-      contentHash: 'h1',
-      createdAt: today.iso,
-      updatedAt: today.iso,
-    },
-    {
-      id: 'item-2',
-      externalId: 'demo-cd-1',
-      source: 'FB_GROUP',
-      category: 'CHUYEN_DE',
-      title: 'Chuyên đề Công nghệ: LLM Agents & Edge AI cho Sinh viên FIT',
-      rawContent: 'Tổ chức lúc 14:00 tại Hội trường I, 227 Nguyễn Văn Cừ Q5. Đóng form tối hôm trước.',
-      summary:
-        'Chuyên đề chiều thứ 4 lúc 14:00 tại Hội trường I (CS1 NVC), tính 1 Chuyên đề + 3đ ĐRL. Điền form trước 22:00 tối hôm trước.',
-      lecturerName: 'Đoàn - Hội FIT HCMUS',
-      publishedAt: today.iso,
-      deadlineAt: wedMinus1.iso,
-      eventStartAt: wed.iso,
-      campus: 'CS1',
-      locationText: 'Hội trường I - CS1 (227 Nguyễn Văn Cừ, Q.5)',
-      registrationUrl: 'https://forms.gle/fit-hcmus-ai-seminar',
-      sourceUrl: 'https://www.fit.hcmus.edu.vn/',
-      attachmentNames: [],
-      tags: ['Chuyên đề', '+3đ ĐRL', 'CS1'],
-      priorityScore: 94,
-      isRead: false,
-      isPinned: false,
-      isImportant: true,
-      summarizedBy: 'GEMINI',
-      contentHash: 'h2',
-      createdAt: today.iso,
-      updatedAt: today.iso,
-    },
-    {
-      id: 'item-3',
-      externalId: 'demo-dl-1',
-      source: 'FIT_MOODLE',
-      category: 'DEADLINE',
-      title: '[CSC10008] Nộp Lab 03: Socket Programming & Wireshark',
-      rawContent: 'Nén source + report.pdf và nộp trên FIT Moodle trước 23:55.',
-      summary:
-        'Nộp file MSSV_Lab03.zip (source + report.pdf) trên FIT Moodle trước 23:55 ngày mai; trễ hạn trừ 20%/ngày.',
-      courseCode: 'CSC10008',
-      publishedAt: today.iso,
-      deadlineAt: plus1.iso,
-      campus: 'ONLINE',
-      locationText: 'courses.fit.hcmus.edu.vn',
-      sourceUrl: 'https://courses.fit.hcmus.edu.vn/',
-      attachmentNames: ['Lab03_Guide.pdf'],
-      tags: ['FIT Moodle', 'CSC10008'],
-      priorityScore: 98,
-      isRead: false,
-      isPinned: false,
-      isImportant: true,
-      summarizedBy: 'LOCAL_HEURISTIC',
-      contentHash: 'h3',
-      createdAt: today.iso,
-      updatedAt: today.iso,
-    },
-    {
-      id: 'item-4',
-      externalId: 'demo-gv-1',
-      source: 'OUTLOOK',
-      category: 'GIANG_VIEN',
-      title: '[CSC14003] Thầy báo đổi phòng học chiều thứ 5 sang E105',
-      rawContent: 'Buổi học chiều thứ 5 đổi phòng từ E302 sang phòng E105 - CS2 Linh Trung.',
-      summary:
-        'Lớp CSC14003 chiều thứ 5 đổi phòng đột xuất từ E302 sang E105 (CS2 Linh Trung).',
-      courseCode: 'CSC14003',
-      lecturerName: 'PGS.TS. Nguyễn Ngọc Thảo',
-      senderEmail: 'nnthao@fit.hcmus.edu.vn',
-      publishedAt: today.iso,
-      eventStartAt: thu.iso,
-      campus: 'CS2',
-      locationText: 'Phòng E105 - CS2 Linh Trung',
-      attachmentNames: [],
-      tags: ['Giảng viên', 'Đổi phòng', 'CS2'],
-      priorityScore: 92,
-      isRead: false,
-      isPinned: false,
-      isImportant: true,
-      summarizedBy: 'GEMINI',
-      contentHash: 'h4',
-      createdAt: today.iso,
-      updatedAt: today.iso,
-    },
-  ];
+  let overrides: ScheduleOverrideItem[] = demo.overrides.map((o) => ({ ...o }));
+  let items: UnifiedAcademicItem[] = demo.items.map((it, idx) => ({
+    ...it,
+    id: `demo-item-${idx + 1}`,
+    createdAt: it.publishedAt,
+    updatedAt: it.publishedAt,
+  }));
 
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((cb) => cb());
@@ -389,8 +100,8 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
   return {
     async getMonthCalendar(year, month1Based): Promise<CalendarDayCell[]> {
       const activeItems = demoEnabled ? items : [];
-      const activeClasses = demoEnabled ? classes : [];
-      const activeExams = demoEnabled ? exams : [];
+      const activeClasses = demoEnabled ? demo.classes : [];
+      const activeExams = demoEnabled ? demo.exams : [];
       const activeOverrides = demoEnabled ? overrides : [];
 
       const firstDay = new Date(year, month1Based - 1, 1);
@@ -401,7 +112,11 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
       const cells: CalendarDayCell[] = [];
       for (let i = 0; i < totalCells; i++) {
-        const d = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+        const d = new Date(
+          gridStart.getFullYear(),
+          gridStart.getMonth(),
+          gridStart.getDate() + i,
+        );
         const date = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
         const dow = (((d.getDay() + 6) % 7) + 1) as WeeklyClassSession['dayOfWeek'];
 
@@ -468,7 +183,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
           date,
           dayOfMonth: d.getDate(),
           inCurrentMonth: d.getMonth() === month1Based - 1,
-          isToday: date === today.ds,
+          isToday: date === todayStr,
           items: dayItems,
           itemEntries: dayEntries,
           classes: dayClasses,
@@ -530,24 +245,24 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
     async getTranscript(): Promise<TranscriptOverview> {
       return {
-        gpa10: 8.83,
-        gpa4: 4.0,
-        totalCreditsEarned: 12,
-        totalCreditsAttempted: 12,
+        gpa10: 8.67,
+        gpa4: 3.9,
+        totalCreditsEarned: 17,
+        totalCreditsAttempted: 17,
         semesterSummaries: [
-          { semester: 'HK2 2025-2026', gpa10: 8.85, gpa4: 4.0, creditsAttempted: 8, creditsEarned: 8 },
-          { semester: 'HK1 2025-2026', gpa10: 8.8, gpa4: 4.0, creditsAttempted: 4, creditsEarned: 4 },
+          { semester: 'HK2 2025-2026', gpa10: 8.76, gpa4: 4.0, creditsAttempted: 10, creditsEarned: 10 },
+          { semester: 'HK1 2025-2026', gpa10: 8.47, gpa4: 3.79, creditsAttempted: 7, creditsEarned: 7 },
         ],
-        courses: demoEnabled ? courses : [],
+        courses: demoEnabled ? demo.grades : [],
       };
     },
 
     async getWeeklySchedule() {
-      return demoEnabled ? classes : [];
+      return demoEnabled ? demo.classes : [];
     },
 
     async getExamSchedules() {
-      return demoEnabled ? exams : [];
+      return demoEnabled ? demo.exams : [];
     },
 
     async getSettings() {
@@ -560,8 +275,13 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       return settings;
     },
 
-    async saveSecrets() {
-      settings = { ...settings, hasGeminiApiKey: true };
+    async saveSecrets(payload) {
+      settings = {
+        ...settings,
+        ...(payload.geminiApiKey ? { hasGeminiApiKey: true } : {}),
+        ...(payload.generalMoodleToken ? { hasGeneralMoodleToken: true } : {}),
+        ...(payload.moodleToken ? { hasMoodleToken: true } : {}),
+      };
       notify();
       return settings;
     },
@@ -584,10 +304,10 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
         extensionConnectedRecently: false,
         activeWindowCount: 1,
         connectors: [
-          { source: 'FIT_MOODLE', label: 'FIT@HCMUS Moodle (MCP)', connected: true, itemsSyncedLastRun: 3 },
+          { source: 'HCMUS_MOODLE', label: 'Moodle Trường (courses.hcmus.edu.vn)', connected: true, itemsSyncedLastRun: 3 },
           { source: 'HCMUS_PORTAL', label: 'Portal HCMUS (TKB • Lịch thi • GPA)', connected: true, itemsSyncedLastRun: 4 },
           { source: 'OUTLOOK', label: 'Outlook (@student.hcmus.edu.vn)', connected: true, itemsSyncedLastRun: 2 },
-          { source: 'HCMUS_WEB', label: 'Web Trường (CTSV & FIT)', connected: true, itemsSyncedLastRun: 2 },
+          { source: 'HCMUS_WEB', label: 'Web Trường (HCMUS & CTSV)', connected: true, itemsSyncedLastRun: 2 },
           { source: 'FB_GROUP', label: 'Group & Page Facebook (Extension)', connected: false, itemsSyncedLastRun: 0 },
         ],
       };
@@ -608,10 +328,21 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       window.open(url, '_blank', 'noopener,noreferrer');
     },
 
+    async testGeneralMoodleConnection() {
+      return {
+        ok: Boolean(settings.hasGeneralMoodleToken),
+        message: settings.hasGeneralMoodleToken
+          ? 'Moodle ĐH KHTN — Đã sẵn sàng đồng bộ'
+          : 'Chưa có token Moodle Trường (dán token rồi bấm Lưu & Kiểm tra).',
+      };
+    },
+
     async testFitMoodleConnection() {
       return {
-        ok: false,
-        message: 'Chưa có token FIT Moodle (dán token rồi bấm Lưu & Kiểm tra thử).',
+        ok: Boolean(settings.hasMoodleToken),
+        message: settings.hasMoodleToken
+          ? 'Đã kết nối FIT@HCMUS Moodle.'
+          : 'Chưa có token Moodle Khoa CNTT.',
       };
     },
 

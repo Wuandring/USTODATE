@@ -2,6 +2,7 @@ import { BrowserWindow, type BrowserWindowConstructorOptions } from 'electron';
 import { join } from 'node:path';
 import { IPC_CHANNELS } from '../../shared/ipc-channels';
 import type { DomainEventBus } from '../events/DomainEventBus';
+import { createBrandNativeImage } from './brandIcon';
 
 /**
  * Design Pattern #6: Lazy Initialization + Disposable Lifecycle ("Zero-Window Daemon")
@@ -50,7 +51,8 @@ export class WindowLifecycleManager {
       minWidth: 980,
       minHeight: 680,
       title: 'USTODATE — Bàn Học Thông Minh HCMUS',
-      backgroundColor: '#F6E4C8',
+      backgroundColor: '#EEF3F9',
+      icon: createBrandNativeImage(32),
       autoHideMenuBar: true,
       webPreferences: {
         preload: join(__dirname, '../preload/index.js'),

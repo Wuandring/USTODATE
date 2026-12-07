@@ -101,7 +101,8 @@ export const CATEGORY_LABELS_VI: Record<ItemCategory, string> = {
 
 export const SOURCE_LABELS_VI: Record<SourceType, string> = {
   OUTLOOK: 'Mail trường',
-  FIT_MOODLE: 'Moodle Khoa',
+  HCMUS_MOODLE: 'Moodle Trường',
+  FIT_MOODLE: 'Moodle Khoa CNTT',
   HCMUS_PORTAL: 'Portal',
   HCMUS_WEB: 'Web trường',
   FB_GROUP: 'Group FB',
@@ -118,13 +119,13 @@ export const DEFAULT_TRUSTED_FB_AUTHORS = [
 export const DEFAULT_OFFICIAL_SENDERS = [
   'diemrenluyen@hcmus.edu.vn',
   'congtacsinhvien@hcmus.edu.vn',
-  '@fit.hcmus.edu.vn',
+  'pdt@hcmus.edu.vn',
   '@hcmus.edu.vn',
 ];
 
 export const DEFAULT_PINNED_FB_GROUPS = [
-  'FIT - HCMUS Thông tin Sinh viên',
-  'Đoàn - Hội Khoa CNTT ĐH KHTN',
   'Phòng Công tác Sinh viên ĐH KHTN',
-  'KHTN - Hỏi đáp Học vụ & ĐRL',
+  'Đoàn Thanh niên - Hội Sinh viên ĐH KHTN',
+  'Thông tin Sinh viên ĐH Khoa học Tự nhiên',
+  'Sinh viên KHTN - Thông báo Học vụ & ĐRL',
 ];

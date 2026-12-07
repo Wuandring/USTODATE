@@ -23,7 +23,7 @@ function matchCourseFromClasses(
     };
   }
 
-  const codeMatch = text.match(/\b([A-Z]{3}\d{5})\b/i);
+  const codeMatch = text.match(/\b([A-Z]{2,4}\d{4,6}[A-Z]?)\b/i);
   if (codeMatch) {
     const code = codeMatch[1].toUpperCase();
     const found = classes.find((c) => c.courseCode.toUpperCase() === code);
@@ -45,7 +45,7 @@ function extractNewRoom(text: string): string | undefined {
     /(?:sang\s*phòng|chuyển\s*(?:sang|qua|đến)?\s*phòng|đổi\s*(?:sang)?\s*phòng|tại\s*phòng|phòng\s*mới\s*[:\-]?|p\.)\s*([A-Za-z]{1,2}\d{2,3}[A-Za-z]?)/i,
   );
   if (m) return m[1].toUpperCase();
-  const fallback = text.match(/\b([EFGI]\d{2,3})\b/);
+  const fallback = text.match(/\b([B-I]\d{2,3}[A-Z]?)\b/);
   return fallback ? fallback[1].toUpperCase() : undefined;
 }
 
