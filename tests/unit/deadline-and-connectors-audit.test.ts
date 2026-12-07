@@ -342,4 +342,195 @@ describe('Deadline Accuracy, Moodle accessexception Fallback & Portal/Extension 
     expect(repo.clearSourceData('FIT_MOODLE')).toBe(1);
     expect(repo.countItems()).toBe(0);
   });
+
+  it('merges cross-source HCMUS_MOODLE & FIT_MOODLE duplicates, decodes =&gt; HTML entities, and keeps distinct cmids separate', async () => {
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+
+    // 1. Exact screenshot regression: legacy HCMUS_MOODLE row + richer FIT_MOODLE row
+    dbManager.db
+      .prepare(
+        `INSERT INTO academic_items (
+          id, external_id, source, category, title, raw_content, summary,
+          course_code, published_at, deadline_at, campus, source_url,
+          attachment_names, tags, priority_score, is_read, is_pinned, is_important,
+          summarized_by, content_hash, is_demo, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'legacy-hcmus-1',
+        'hcmus_moodle-key-cq2627hk1-csc13002-cntn2024-template3',
+        'HCMUS_MOODLE',
+        'DEADLINE',
+        '[CQ2627HK1_CSC13002_CNTN2024] Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day tới hạn',
+        'Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day tới hạn',
+        'Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day tới hạn',
+        'CQ2627HK1_CSC13002_CNTN2024',
+        '2026-12-01T00:00:00+07:00',
+        '2026-12-13T00:00:00+07:00',
+        'UNKNOWN',
+        'https://courses.hcmus.edu.vn',
+        '[]',
+        '["Moodle Trường"]',
+        88,
+        0,
+        0,
+        1,
+        'LOCAL_HEURISTIC',
+        'hash-legacy-1',
+        0,
+        '2026-12-01T00:00:00Z',
+        '2026-12-01T00:00:00Z',
+      );
+
+    dbManager.db
+      .prepare(
+        `INSERT INTO academic_items (
+          id, external_id, source, category, title, raw_content, summary,
+          course_code, published_at, deadline_at, campus, source_url,
+          attachment_names, tags, priority_score, is_read, is_pinned, is_important,
+          summarized_by, content_hash, is_demo, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        'legacy-fit-1',
+        'fit_moodle-cm-assign-888',
+        'FIT_MOODLE',
+        'DEADLINE',
+        '[CQ2627HK1_CSC13002_CNTN2024] Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day',
+        'Bài tập môn Nhập môn công nghệ phần mềm - CNTN2024',
+        'Bài tập môn Nhập môn công nghệ phần mềm - CNTN2024',
+        'CQ2627HK1_CSC13002_CNTN2024',
+        '2026-12-01T00:00:00+07:00',
+        '2026-12-13T00:00:00+07:00',
+        'UNKNOWN',
+        'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=888',
+        '[]',
+        '["Moodle Khoa CNTT"]',
+        88,
+        0,
+        0,
+        1,
+        'LOCAL_HEURISTIC',
+        'hash-legacy-2',
+        0,
+        '2026-12-02T00:00:00Z',
+        '2026-12-02T00:00:00Z',
+      );
+
+    expect(repo.cleanupLegacyDuplicateItems()).toBe(1);
+    const mergedFeed = repo.getFeedItems({ limit: 20 });
+    expect(mergedFeed).toHaveLength(1);
+    expect(mergedFeed[0].source).toBe('FIT_MOODLE');
+    expect(mergedFeed[0].title).toBe(
+      '[CQ2627HK1_CSC13002_CNTN2024] Template3 + App Demo (GroupID.zip) => Due Date: Presentation Day',
+    );
+    expect(mergedFeed[0].summary).toBe(
+      'Bài tập môn Nhập môn công nghệ phần mềm - CNTN2024',
+    );
+    expect(mergedFeed[0].sourceUrl).toBe(
+      'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=888',
+    );
+
+    // 2. Cross-Moodle & dual-method live pipeline test (.ics + FIT assignment + Extension bridge -> 1 row)
+    repo.clearSourceData('FIT_MOODLE');
+    const bus = new DomainEventBus();
+    const pipeline = new IngestionPipeline(
+      repo,
+      bus,
+      new LocalHeuristicStrategy(),
+      new AttachmentParserRegistry(),
+      () => DEFAULT_FILTER_RULE,
+    );
+
+    const icsText = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'UID:ics-888@courses.hcmus.edu.vn',
+      'SUMMARY:Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day tới hạn',
+      'CATEGORIES:CQ2627HK1_CSC13002_CNTN2024',
+      'DTSTART:20261212T170000Z',
+      'DTEND:20261212T170000Z',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    // Simulate general Moodle .ics returning a shared event first
+    const generalAdapter = new HcmusMoodleAdapter(
+      () => ({ icsUrl: 'https://courses.hcmus.edu.vn/calendar/export_execute.php' }),
+      async () => new Response(icsText, { status: 200 }),
+    );
+    const icsOut = await generalAdapter.sync();
+    await pipeline.ingestMany(icsOut.items);
+
+    // Next, FIT Moodle REST assignment arrives with /mod/assign/view.php?id=888 and rich summary
+    await pipeline.ingest({
+      externalId: 'fit_moodle-cm-assign-888',
+      source: 'FIT_MOODLE',
+      title: '[CQ2627HK1_CSC13002_CNTN2024] Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day',
+      rawContent: 'Bài tập môn Nhập môn công nghệ phần mềm - CNTN2024',
+      courseCode: 'CQ2627HK1_CSC13002_CNTN2024',
+      publishedAt: '2026-12-02T00:00:00Z',
+      deadlineAt: '2026-12-13T00:00:00+07:00',
+      sourceUrl: 'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=888',
+      preDetectedCategory: 'DEADLINE',
+    });
+
+    // Next, browser extension bridge pushes the same event without URL or with action URL
+    bridge = new FbExtensionBridgeAdapter(pipeline, repo, () => 'pair-tok');
+    const port = await bridge.start(0);
+    await fetch(`http://127.0.0.1:${port}/api/ingest/moodle-events`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-USTODATE-Token': 'pair-tok',
+      },
+      body: JSON.stringify({
+        baseUrl: 'https://courses.fit.hcmus.edu.vn',
+        events: [
+          {
+            id: 9001,
+            name: 'Template3 + App Demo (GroupID.zip) =&gt; Due Date: Presentation Day tới hạn',
+            eventtype: 'due',
+            timesort: 1797094800,
+            url: 'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=888',
+            courseShortname: 'CSC13002',
+          },
+        ],
+      }),
+    });
+
+    const afterLive = repo.getFeedItems({ limit: 20 });
+    expect(afterLive).toHaveLength(1);
+    expect(afterLive[0].source).toBe('FIT_MOODLE');
+    expect(afterLive[0].sourceUrl).toBe(
+      'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=888',
+    );
+
+    // 3. Distinct cmid safety test: same course & title ("Quiz") with different cmids stay 2 rows
+    await pipeline.ingest({
+      externalId: 'fit_moodle-cm-quiz-101',
+      source: 'FIT_MOODLE',
+      title: '[CQ2627HK1_CSC13002_CNTN2024] Quiz',
+      rawContent: 'Quiz tuần 1',
+      courseCode: 'CQ2627HK1_CSC13002_CNTN2024',
+      publishedAt: '2026-12-03T00:00:00Z',
+      deadlineAt: '2026-12-14T23:55:00+07:00',
+      sourceUrl: 'https://courses.fit.hcmus.edu.vn/mod/quiz/view.php?id=101',
+      preDetectedCategory: 'DEADLINE',
+    });
+    await pipeline.ingest({
+      externalId: 'fit_moodle-cm-quiz-202',
+      source: 'FIT_MOODLE',
+      title: '[CQ2627HK1_CSC13002_CNTN2024] Quiz',
+      rawContent: 'Quiz tuần 2',
+      courseCode: 'CQ2627HK1_CSC13002_CNTN2024',
+      publishedAt: '2026-12-03T00:00:00Z',
+      deadlineAt: '2026-12-21T23:55:00+07:00',
+      sourceUrl: 'https://courses.fit.hcmus.edu.vn/mod/quiz/view.php?id=202',
+      preDetectedCategory: 'DEADLINE',
+    });
+
+    expect(repo.getFeedItems({ limit: 20 })).toHaveLength(3);
+  });
 });

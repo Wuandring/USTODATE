@@ -221,6 +221,7 @@ export interface ConnectorStatus {
   lastSyncedAt?: string;
   lastError?: string;
   itemsSyncedLastRun: number;
+  cachedItemCount?: number;
 }
 
 export interface SyncStatusOverview {

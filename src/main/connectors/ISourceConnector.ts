@@ -3,6 +3,7 @@ import type { RawAcademicItem, SourceType } from '../../shared/types';
 export interface ConnectorSyncOutput {
   items: RawAcademicItem[];
   notes?: string;
+  skipReconcile?: boolean;
 }
 
 /**

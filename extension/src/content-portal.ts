@@ -92,6 +92,7 @@ function injectPortalSyncPill(): void {
         description?: string;
         timesort?: number;
         timestart?: number;
+        timeduration?: number;
         eventtype?: string;
         url?: string;
         courseShortname?: string;
@@ -100,14 +101,18 @@ function injectPortalSyncPill(): void {
         if (block?.error === false && Array.isArray(block.data?.events)) {
           for (const ev of block.data.events) {
             const course = ev.course as { shortname?: string } | undefined;
+            const action = ev.action as { url?: string } | undefined;
+            const resolvedUrl = (action && action.url) || ev.viewurl || ev.url;
             rawEvents.push({
               id: (ev.id as string | number) ?? String(rawEvents.length),
               name: String(ev.name ?? ''),
               description: ev.description ? String(ev.description) : undefined,
               timesort: typeof ev.timesort === 'number' ? ev.timesort : undefined,
               timestart: typeof ev.timestart === 'number' ? ev.timestart : undefined,
+              timeduration:
+                typeof ev.timeduration === 'number' ? ev.timeduration : undefined,
               eventtype: ev.eventtype ? String(ev.eventtype) : undefined,
-              url: ev.url ? String(ev.url) : undefined,
+              url: resolvedUrl ? String(resolvedUrl) : undefined,
               courseShortname: course?.shortname,
             });
           }

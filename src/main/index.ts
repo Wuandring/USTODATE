@@ -231,11 +231,39 @@ app.whenReady().then(async () => {
   fbBridge = services.bridge;
   syncCoordinator = services.coordinator;
 
-  // One-time cleanup of legacy fake DOM & duplicate rows, then seed demo if enabled
-  if (services.repo.getMetaFlag('dataCleanupVersion') !== 'v5') {
-    services.repo.cleanupLegacyDuplicateItems();
-    services.repo.setMetaFlag('dataCleanupVersion', 'v5');
+  // Heal misrouted FIT Moodle settings stored under general Moodle before split, then clean up duplicates
+  const curStartupSettings = services.getCurrentSettings();
+  const hasFitGeneralUrl = curStartupSettings.generalMoodleUrl
+    ?.toLowerCase()
+    .includes('fit.hcmus.edu.vn');
+  const hasFitGeneralIcs = curStartupSettings.generalMoodleIcsUrl
+    ?.toLowerCase()
+    .includes('fit.hcmus.edu.vn');
+  if (hasFitGeneralUrl || hasFitGeneralIcs) {
+    services.repo.saveSettings({
+      ...curStartupSettings,
+      generalMoodleUrl: 'https://courses.hcmus.edu.vn',
+      generalMoodleIcsUrl: hasFitGeneralIcs
+        ? undefined
+        : curStartupSettings.generalMoodleIcsUrl,
+      fitMoodleIcsUrl:
+        curStartupSettings.fitMoodleIcsUrl ??
+        (hasFitGeneralIcs ? curStartupSettings.generalMoodleIcsUrl : undefined),
+      enableFitMoodle: true,
+      moodleSessionConnected: hasFitGeneralUrl
+        ? false
+        : curStartupSettings.moodleSessionConnected,
+    });
+    if (hasFitGeneralUrl) {
+      void session
+        .fromPartition('persist:hcmus-moodle')
+        .clearStorageData()
+        .catch(() => {});
+    }
   }
+
+  services.repo.cleanupLegacyDuplicateItems();
+  services.repo.setMetaFlag('dataCleanupVersion', 'v6');
   seedDemoDataIfEnabled(services.repo);
 
   const emitDomainRefresh = () => {
@@ -339,13 +367,24 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     IPC_CHANNELS.UPDATE_SETTINGS,
     (_e, patch: Partial<AppSettings>) => {
-      const merged = { ...services.getCurrentSettings(), ...patch };
+      const normalizedPatch: Partial<AppSettings> = { ...patch };
+      if (
+        normalizedPatch.generalMoodleIcsUrl
+          ?.toLowerCase()
+          .includes('fit.hcmus.edu.vn')
+      ) {
+        normalizedPatch.fitMoodleIcsUrl =
+          normalizedPatch.fitMoodleIcsUrl ?? normalizedPatch.generalMoodleIcsUrl;
+        normalizedPatch.generalMoodleIcsUrl = undefined;
+        normalizedPatch.enableFitMoodle = true;
+      }
+      const merged = { ...services.getCurrentSettings(), ...normalizedPatch };
       services.repo.saveSettings(merged);
-      if (patch.openAtStartup !== undefined) {
-        applyWindowsStartupSetting(patch.openAtStartup);
+      if (normalizedPatch.openAtStartup !== undefined) {
+        applyWindowsStartupSetting(normalizedPatch.openAtStartup);
         trayController?.refreshMenu();
       }
-      if (patch.syncIntervalMinutes !== undefined) {
+      if (normalizedPatch.syncIntervalMinutes !== undefined) {
         services.coordinator.startScheduler();
       }
       return services.getCurrentSettings();
@@ -540,6 +579,7 @@ app.whenReady().then(async () => {
         services.vault.deleteSecrets(['generalMoodleToken']);
         services.repo.saveSettings({
           ...cur,
+          generalMoodleUrl: 'https://courses.hcmus.edu.vn',
           moodleSessionConnected: false,
           generalMoodleIcsUrl: undefined,
         });

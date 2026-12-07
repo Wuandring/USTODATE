@@ -137,6 +137,9 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       settings.hasGeneralMoodleToken ||
       getStatusFor('HCMUS_MOODLE')?.connected,
   );
+  const hasGeneralMoodleData =
+    isGeneralMoodleConnected ||
+    (getStatusFor('HCMUS_MOODLE')?.cachedItemCount ?? 0) > 0;
 
   const isFitMoodleConnected = Boolean(
     settings.fitMoodleSessionConnected ||
@@ -144,16 +147,27 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       settings.hasMoodleToken ||
       getStatusFor('FIT_MOODLE')?.connected,
   );
+  const hasFitMoodleData =
+    isFitMoodleConnected ||
+    (getStatusFor('FIT_MOODLE')?.cachedItemCount ?? 0) > 0;
 
   const isOutlookConnected = Boolean(
     settings.outlookSessionConnected || getStatusFor('OUTLOOK')?.connected,
   );
+  const hasOutlookData =
+    isOutlookConnected ||
+    (getStatusFor('OUTLOOK')?.cachedItemCount ?? 0) > 0;
 
   const isPortalConnected = Boolean(
     settings.portalSessionConnected || getStatusFor('HCMUS_PORTAL')?.connected,
   );
+  const hasPortalData =
+    isPortalConnected ||
+    (getStatusFor('HCMUS_PORTAL')?.cachedItemCount ?? 0) > 0;
 
   const isFbConnected = Boolean(getStatusFor('FB_GROUP')?.connected);
+  const hasFbData =
+    isFbConnected || (getStatusFor('FB_GROUP')?.cachedItemCount ?? 0) > 0;
 
   const handleSaveAll = async () => {
     const lecturerEmails = lecturerText
@@ -187,13 +201,31 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       setMoodleToken('');
     }
 
+    const trimmedGeneralIcs = generalMoodleIcsUrl.trim();
+    const isFitIcsInGeneralBox = trimmedGeneralIcs
+      .toLowerCase()
+      .includes('fit.hcmus.edu.vn');
+    const resolvedGeneralIcs = isFitIcsInGeneralBox
+      ? undefined
+      : trimmedGeneralIcs || undefined;
+    const resolvedFitIcs = isFitIcsInGeneralBox
+      ? trimmedGeneralIcs
+      : fitMoodleIcsUrl.trim() || undefined;
+    const resolvedEnableFit = enableFitMoodle || isFitIcsInGeneralBox;
+
+    if (isFitIcsInGeneralBox) {
+      setGeneralMoodleIcsUrl('');
+      setFitMoodleIcsUrl(trimmedGeneralIcs);
+      setEnableFitMoodle(true);
+    }
+
     await onSaveSettings({
       preferredCampus,
       generalMoodleUrl: GENERAL_MOODLE_URL,
-      generalMoodleIcsUrl: generalMoodleIcsUrl.trim() || undefined,
+      generalMoodleIcsUrl: resolvedGeneralIcs,
       fitMoodleUrl: normalizedFitUrl,
-      fitMoodleIcsUrl: fitMoodleIcsUrl.trim() || undefined,
-      enableFitMoodle,
+      fitMoodleIcsUrl: resolvedFitIcs,
+      enableFitMoodle: resolvedEnableFit,
       lecturerEmails,
       pinnedFbGroups,
       trustedFbAuthors,
@@ -207,7 +239,11 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
         ],
       },
     });
-    flashNotice('Đã lưu cài đặt.');
+    flashNotice(
+      isFitIcsInGeneralBox
+        ? 'Link .ics của Khoa CNTT (courses.fit.hcmus.edu.vn) đã được tự động chuyển sang mục Moodle Khoa để tránh trùng kênh.'
+        : 'Đã lưu cài đặt.',
+    );
   };
 
   const handleInteractiveMoodleLogin = async () => {
@@ -218,9 +254,31 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   };
 
   const handleSaveAndTestGeneralMoodle = async () => {
+    const trimmedGeneralIcs = generalMoodleIcsUrl.trim();
+    if (trimmedGeneralIcs.toLowerCase().includes('fit.hcmus.edu.vn')) {
+      setGeneralMoodleIcsUrl('');
+      setFitMoodleIcsUrl(trimmedGeneralIcs);
+      setEnableFitMoodle(true);
+      await onSaveSettings({
+        enableFitMoodle: true,
+        fitMoodleUrl: FIT_MOODLE_URL,
+        fitMoodleIcsUrl: trimmedGeneralIcs,
+        generalMoodleIcsUrl: undefined,
+      });
+      setGeneralMoodleTestMsg(
+        'Link .ics này thuộc courses.fit.hcmus.edu.vn — đã tự chuyển sang mục Moodle Khoa CNTT bên dưới để tránh trùng lặp.',
+      );
+      setFitMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Khoa...');
+      const res = await onTestFitMoodle();
+      setFitMoodleTestMsg(
+        res.ok ? `Kết nối thành công: ${res.message}` : `Chưa nối được: ${res.message}`,
+      );
+      return;
+    }
+
     await onSaveSettings({
       generalMoodleUrl: GENERAL_MOODLE_URL,
-      generalMoodleIcsUrl: generalMoodleIcsUrl.trim() || undefined,
+      generalMoodleIcsUrl: trimmedGeneralIcs || undefined,
     });
     if (generalMoodleToken.trim()) {
       await onSaveSecrets({ generalMoodleToken: generalMoodleToken.trim() });
@@ -330,7 +388,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               >
                 Đăng nhập Moodle Trường
               </button>
-              {isGeneralMoodleConnected && (
+              {hasGeneralMoodleData && (
                 <button
                   type="button"
                   onClick={() =>
@@ -431,7 +489,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                     >
                       Đăng nhập FIT Moodle
                     </button>
-                    {isFitMoodleConnected && (
+                    {hasFitMoodleData && (
                       <button
                         type="button"
                         onClick={() =>
@@ -539,7 +597,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 >
                   Đăng nhập Outlook
                 </button>
-                {isOutlookConnected && (
+                {hasOutlookData && (
                   <button
                     type="button"
                     onClick={() => void handleDisconnect('OUTLOOK', setOutlookStatusMsg)}
@@ -580,7 +638,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 >
                   Đăng nhập Portal
                 </button>
-                {isPortalConnected && (
+                {hasPortalData && (
                   <button
                     type="button"
                     onClick={() => void handleDisconnect('HCMUS_PORTAL', setPortalStatusMsg)}
@@ -633,7 +691,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               >
                 Chép mã ghép nối
               </button>
-              {isFbConnected && (
+              {hasFbData && (
                 <button
                   type="button"
                   onClick={() => void handleDisconnect('FB_GROUP')}

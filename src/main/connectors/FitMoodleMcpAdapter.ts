@@ -10,8 +10,11 @@ import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
 import {
   buildCanonicalMoodleExternalId,
   cleanMoodleTitle,
+  decodeHtmlEntities,
+  dedupMoodleRawItems,
   isNonDeadlineMoodleEvent,
   resolveMoodleDeadlineEpochSec,
+  stripHtmlAndDecode,
 } from './moodleEventUtils';
 
 export interface FitMoodleAuthConfig {
@@ -293,6 +296,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     const items: RawAcademicItem[] = [];
     const seenIds = new Set<string>();
     const baseUrl = auth.baseUrl ?? 'https://courses.fit.hcmus.edu.vn';
+    let mcpSucceeded = false;
 
     if (this.hasMcpCredentials(auth) && existsSync(this.serverEntryPath)) {
       const transport = this.createTransport(auth);
@@ -320,14 +324,19 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           }>;
         }>(client, 'mod_assign_get_assignments', {});
 
+        if (assignRes?.courses) {
+          mcpSucceeded = true;
+        }
         for (const course of assignRes?.courses ?? []) {
+          const shortname = decodeHtmlEntities(course.shortname).trim();
+          const fullname = decodeHtmlEntities(course.fullname).trim();
           for (const a of course.assignments ?? []) {
             const cleanTitle = cleanMoodleTitle(a.name);
             const sourceUrl = `${baseUrl}/mod/assign/view.php?id=${a.cmid}`;
             const extId = buildCanonicalMoodleExternalId({
               source: 'FIT_MOODLE',
               url: sourceUrl,
-              courseCode: course.shortname,
+              courseCode: shortname,
               cleanTitle,
               fallbackId: a.id,
             });
@@ -345,18 +354,18 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
             items.push({
               externalId: extId,
               source: 'FIT_MOODLE',
-              title: `[${course.shortname}] ${cleanTitle}`,
+              title:
+                shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+                  ? `[${shortname}] ${cleanTitle}`
+                  : cleanTitle,
               rawContent:
-                (a.intro ?? '')
-                  .replace(/<[^>]+>/g, ' ')
-                  .replace(/\s+/g, ' ')
-                  .trim() || `Bài tập môn ${course.fullname}`,
-              courseCode: course.shortname,
+                stripHtmlAndDecode(a.intro ?? '') || `Bài tập môn ${fullname}`,
+              courseCode: shortname,
               publishedAt: publishedIso,
               deadlineAt: deadlineIso,
               sourceUrl,
               preDetectedCategory: 'DEADLINE',
-              tags: ['Moodle Khoa CNTT', course.shortname],
+              tags: ['Moodle Khoa CNTT', shortname].filter(Boolean),
             });
           }
         }
@@ -380,12 +389,17 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           limitnum: 30,
         });
 
+        if (eventsRes?.events) {
+          mcpSucceeded = true;
+        }
         for (const ev of eventsRes?.events ?? []) {
           if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
           const ts = resolveMoodleDeadlineEpochSec(ev);
           if (!ts) continue;
           const cleanTitle = cleanMoodleTitle(ev.name);
-          const shortname = ev.course?.shortname;
+          const shortname = ev.course?.shortname
+            ? decodeHtmlEntities(ev.course.shortname).trim()
+            : undefined;
           const extId = buildCanonicalMoodleExternalId({
             source: 'FIT_MOODLE',
             url: ev.url,
@@ -400,12 +414,11 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           items.push({
             externalId: extId,
             source: 'FIT_MOODLE',
-            title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
-            rawContent:
-              (ev.description ?? '')
-                .replace(/<[^>]+>/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim() || cleanTitle,
+            title:
+              shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+                ? `[${shortname}] ${cleanTitle}`
+                : cleanTitle,
+            rawContent: stripHtmlAndDecode(ev.description ?? '') || cleanTitle,
             courseCode: shortname,
             publishedAt: new Date().toISOString(),
             deadlineAt: deadlineIso,
@@ -421,6 +434,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           {},
         );
         if (siteInfo?.userid) {
+          mcpSucceeded = true;
           const notifRes = await this.callWsJson<{
             notifications?: Array<{
               id: number;
@@ -440,15 +454,15 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
             const extId = `fit-notif-${n.id}`;
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
-            const cleanBody = (n.fullmessagehtml ?? n.smallmessage ?? '')
-              .replace(/<[^>]+>/g, ' ')
-              .replace(/\s+/g, ' ')
-              .trim();
+            const cleanSubject = n.subject ? decodeHtmlEntities(n.subject) : '';
+            const cleanBody = stripHtmlAndDecode(
+              n.fullmessagehtml ?? n.smallmessage ?? '',
+            );
             items.push({
               externalId: extId,
               source: 'FIT_MOODLE',
-              title: n.subject || `Thông báo FIT Moodle #${n.id}`,
-              rawContent: cleanBody || n.subject || '',
+              title: cleanSubject || `Thông báo FIT Moodle #${n.id}`,
+              rawContent: cleanBody || cleanSubject || '',
               publishedAt: new Date(n.timecreated * 1000).toISOString(),
               sourceUrl: n.contexturl ?? baseUrl,
               tags: ['Moodle Khoa CNTT', 'Thông báo'],
@@ -463,8 +477,9 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     }
 
     // Merge / fall back to .ics + browser session ('persist:hcmus-moodle-fit')
-    if (auth.icsUrl?.trim() || (items.length === 0 && auth.sessionConnected)) {
-      const delegateOut = await this.webDelegate.sync();
+    let delegateOut: ConnectorSyncOutput | undefined;
+    if (auth.icsUrl?.trim() || (!mcpSucceeded && auth.sessionConnected)) {
+      delegateOut = await this.webDelegate.sync();
       for (const it of delegateOut.items) {
         if (!seenIds.has(it.externalId)) {
           seenIds.add(it.externalId);
@@ -473,6 +488,14 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
       }
     }
 
-    return { items };
+    if (!mcpSucceeded && delegateOut?.skipReconcile) {
+      return {
+        items: [],
+        skipReconcile: true,
+        notes: delegateOut.notes,
+      };
+    }
+
+    return { items: dedupMoodleRawItems(items) };
   }
 }

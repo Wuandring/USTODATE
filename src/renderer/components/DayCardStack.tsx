@@ -59,7 +59,7 @@ function formatCleanLocation(campus: CampusCode, locationText?: string): string 
     if (campus === 'CS1') return 'CS1 Nguyễn Văn Cừ';
     if (campus === 'CS2') return 'CS2 Linh Trung';
     if (campus === 'ONLINE') return 'Trực tuyến';
-    return 'Chưa rõ địa điểm';
+    return '';
   }
   const cleanLoc = locationText.trim();
   const lower = cleanLoc.toLowerCase();
@@ -75,6 +75,24 @@ function formatCleanLocation(campus: CampusCode, locationText?: string): string 
     return cleanLoc;
   }
   return `${cleanLoc} (${campusShort})`;
+}
+
+function normalizeSummaryCompareText(raw: string): string {
+  return raw
+    .replace(/^\[[^\]]+\]\s*/, '')
+    .replace(
+      /\s*(?:[-–—]\s*)?(?:is due|closes|closed|opened|opens|should be completed|tới hạn|đến hạn|hết hạn|đóng lại|đóng|kết thúc|cần hoàn thành)\s*$/iu,
+      '',
+    )
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function isSummaryRepeatingTitle(title: string, summary: string): boolean {
+  const normSummary = normalizeSummaryCompareText(summary);
+  if (!normSummary) return true;
+  return normSummary === normalizeSummaryCompareText(title);
 }
 
 function categoryAccentColor(cat: UnifiedAcademicItem['category']): string {
@@ -417,6 +435,8 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
           : (item.eventStartAt ?? item.deadlineAt);
         const countdown = formatCountdownVi(targetIso);
         const exactTime = formatExactViDateTime(targetIso);
+        const cleanLocation = formatCleanLocation(item.campus, item.locationText);
+        const showSummary = !isSummaryRepeatingTitle(item.title, item.summary);
         return (
           <article
             key={`${item.id}-${milestoneType}`}
@@ -432,8 +452,8 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
               <p className="font-medium text-[var(--ink-muted)]">
                 {isDeadlineView ? 'Hạn đăng ký / Nộp' : CATEGORY_LABELS_VI[item.category]} ·{' '}
-                {SOURCE_LABELS_VI[item.source]} ·{' '}
-                {formatCleanLocation(item.campus, item.locationText)}
+                {SOURCE_LABELS_VI[item.source]}
+                {cleanLocation ? ` · ${cleanLocation}` : ''}
               </p>
               {countdown && (
                 <span
@@ -453,7 +473,9 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
               </p>
             )}
 
-            <p className="text-[14px] font-normal leading-relaxed">{item.summary}</p>
+            {showSummary && (
+              <p className="text-[14px] font-normal leading-relaxed">{item.summary}</p>
+            )}
 
             {item.deadlineAt &&
               item.eventStartAt &&

@@ -15,8 +15,12 @@ import {
 import {
   buildCanonicalMoodleExternalId,
   cleanMoodleTitle,
+  decodeHtmlEntities,
+  dedupMoodleRawItems,
+  inferMoodleSourceFromUrl,
   isNonDeadlineMoodleEvent,
   resolveMoodleDeadlineEpochSec,
+  stripHtmlAndDecode,
 } from './moodleEventUtils';
 
 const FbPostPayloadSchema = z.object({
@@ -232,44 +236,52 @@ export class FbExtensionBridgeAdapter {
           const rawBody = await readJsonBody(req);
           const payload = MoodleEventsPayloadSchema.parse(rawBody);
           const base = payload.baseUrl || 'https://courses.hcmus.edu.vn';
-          const source =
-            payload.source ??
-            (base.includes('fit.hcmus') ? 'FIT_MOODLE' : 'HCMUS_MOODLE');
-          let imported = 0;
+          const defaultSource = inferMoodleSourceFromUrl(
+            base,
+            payload.source ?? 'HCMUS_MOODLE',
+          );
+          const rawItems = [];
 
           for (const ev of payload.events) {
             if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
             const ts = resolveMoodleDeadlineEpochSec(ev);
             if (!ts) continue;
             const cleanTitle = cleanMoodleTitle(ev.name);
+            const shortname = ev.courseShortname
+              ? decodeHtmlEntities(ev.courseShortname).trim()
+              : undefined;
+            const itemSource = inferMoodleSourceFromUrl(ev.url, defaultSource);
             const extId = buildCanonicalMoodleExternalId({
-              source,
+              source: itemSource,
               url: ev.url,
-              courseCode: ev.courseShortname,
+              courseCode: shortname,
               cleanTitle,
               fallbackId: ev.id,
             });
             const deadlineIso = new Date(ts * 1000).toISOString();
-            const ctx = await this.pipeline.ingest({
+            rawItems.push({
               externalId: extId,
-              source,
-              title: ev.courseShortname
-                ? `[${ev.courseShortname}] ${cleanTitle}`
-                : cleanTitle,
-              rawContent: (ev.description ?? cleanTitle)
-                .replace(/<[^>]+>/g, ' ')
-                .replace(/\s+/g, ' ')
-                .trim(),
-              courseCode: ev.courseShortname,
+              source: itemSource,
+              title:
+                shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+                  ? `[${shortname}] ${cleanTitle}`
+                  : cleanTitle,
+              rawContent: stripHtmlAndDecode(ev.description ?? '') || cleanTitle,
+              courseCode: shortname,
               publishedAt: new Date().toISOString(),
               deadlineAt: deadlineIso,
               sourceUrl: ev.url ?? base,
-              preDetectedCategory: 'DEADLINE',
+              preDetectedCategory: 'DEADLINE' as const,
               tags: [
-                source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle',
-                ...(ev.courseShortname ? [ev.courseShortname] : []),
+                itemSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường',
+                ...(shortname ? [shortname] : []),
               ],
             });
+          }
+
+          let imported = 0;
+          for (const raw of dedupMoodleRawItems(rawItems)) {
+            const ctx = await this.pipeline.ingest(raw);
             if (!ctx.shouldStop) imported++;
           }
 

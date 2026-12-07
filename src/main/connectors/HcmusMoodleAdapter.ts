@@ -5,8 +5,12 @@ import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
 import {
   buildCanonicalMoodleExternalId,
   cleanMoodleTitle,
+  decodeHtmlEntities,
+  dedupMoodleRawItems,
+  inferMoodleSourceFromUrl,
   isNonDeadlineMoodleEvent,
   resolveMoodleDeadlineEpochSec,
+  stripHtmlAndDecode,
 } from './moodleEventUtils';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -49,19 +53,18 @@ function normalizeMoodleUrl(url?: string, source?: MoodleSourceType): string {
 }
 
 function stripHtmlTags(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return stripHtmlAndDecode(html);
 }
 
 function unescapeIcsText(raw: string): string {
-  return raw
-    .replace(/\\n/gi, '\n')
-    .replace(/\\,/g, ',')
-    .replace(/\\;/g, ';')
-    .replace(/\\\\/g, '\\')
-    .trim();
+  return decodeHtmlEntities(
+    raw
+      .replace(/\\n/gi, '\n')
+      .replace(/\\,/g, ',')
+      .replace(/\\;/g, ';')
+      .replace(/\\\\/g, '\\')
+      .trim(),
+  );
 }
 
 function parseIcsDateTime(raw?: string): string | undefined {
@@ -103,6 +106,7 @@ export function parseMoodleIcsCalendar(
   icsText: string,
   baseUrl = 'https://courses.hcmus.edu.vn',
   source: MoodleSourceType = 'HCMUS_MOODLE',
+  icsUrlHint?: string,
 ): RawAcademicItem[] {
   const unfolded = icsText.replace(/\r?\n[ \t]/g, '');
   const blocks = unfolded.split(/BEGIN:VEVENT/i).slice(1);
@@ -133,17 +137,28 @@ export function parseMoodleIcsCalendar(
     const startIso = parseIcsDateTime(props.get('DTSTART'));
     const endIso = parseIcsDateTime(props.get('DTEND'));
     const deadlineIso = endIso ?? startIso;
-    const url = props.get('URL') || baseUrl;
+    const rawUrl = props.get('URL');
+    const effectiveSource = inferMoodleSourceFromUrl(
+      icsUrlHint || rawUrl || uid || baseUrl,
+      source,
+    );
+    const effectiveBaseUrl =
+      effectiveSource === 'FIT_MOODLE' &&
+      baseUrl.includes('courses.hcmus.edu.vn') &&
+      !baseUrl.includes('fit.')
+        ? 'https://courses.fit.hcmus.edu.vn'
+        : baseUrl;
+    const url = rawUrl || effectiveBaseUrl;
 
     const codeMatch = `${categories} ${rawSummary}`.match(
       /\b([A-Z]{2,4}\d{4,6}[A-Z]?)\b/i,
     );
-    const courseCode = codeMatch
-      ? codeMatch[1].toUpperCase()
-      : categories || undefined;
+    const trimmedCat = categories.trim();
+    const courseCode =
+      trimmedCat || (codeMatch ? codeMatch[1].toUpperCase() : undefined);
 
     const externalId = buildCanonicalMoodleExternalId({
-      source,
+      source: effectiveSource,
       url,
       courseCode,
       cleanTitle,
@@ -152,9 +167,9 @@ export function parseMoodleIcsCalendar(
 
     items.push({
       externalId,
-      source,
+      source: effectiveSource,
       title:
-        courseCode && !cleanTitle.toUpperCase().includes(courseCode)
+        courseCode && !cleanTitle.toUpperCase().includes(courseCode.toUpperCase())
           ? `[${courseCode}] ${cleanTitle}`
           : cleanTitle,
       rawContent: description || cleanTitle,
@@ -164,13 +179,13 @@ export function parseMoodleIcsCalendar(
       sourceUrl: url,
       preDetectedCategory: 'DEADLINE',
       tags: [
-        source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle',
+        effectiveSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường',
         ...(courseCode ? [courseCode] : []),
       ],
     });
   }
 
-  return items;
+  return dedupMoodleRawItems(items);
 }
 
 interface HarvestedMoodleResult {
@@ -261,7 +276,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
     if (!text.includes('BEGIN:VCALENDAR')) {
       throw new Error('Đường dẫn không trả về dữ liệu lịch .ics hợp lệ');
     }
-    return parseMoodleIcsCalendar(text, baseUrl, this.source);
+    return parseMoodleIcsCalendar(text, baseUrl, this.source, icsUrl);
   }
 
   private async harvestFromBrowserWindow(
@@ -423,9 +438,13 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         return { loggedIn: false, courseCount: 0, rawItems: [] };
       }
 
-      const seen = new Set<string>();
       const rawItems: RawAcademicItem[] = [];
-      const tagPrefix = this.source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle';
+      const effectiveSource = inferMoodleSourceFromUrl(
+        url || baseUrl,
+        this.source,
+      );
+      const tagPrefix =
+        effectiveSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
 
       for (const ev of payload.events ?? []) {
         if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
@@ -433,16 +452,16 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         if (!ts || !ev.name) continue;
 
         const cleanTitle = cleanMoodleTitle(ev.name);
-        const shortname = ev.course?.shortname;
+        const shortname = ev.course?.shortname
+          ? decodeHtmlEntities(ev.course.shortname).trim()
+          : undefined;
         const extId = buildCanonicalMoodleExternalId({
-          source: this.source,
+          source: effectiveSource,
           url: ev.url,
           courseCode: shortname,
           cleanTitle,
           fallbackId: ev.id,
         });
-        if (seen.has(extId)) continue;
-        seen.add(extId);
 
         const deadlineIso = new Date(ts * 1000).toISOString();
         const publishedIso = ev.timemodified
@@ -451,8 +470,11 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
         rawItems.push({
           externalId: extId,
-          source: this.source,
-          title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
+          source: effectiveSource,
+          title:
+            shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+              ? `[${shortname}] ${cleanTitle}`
+              : cleanTitle,
           rawContent: stripHtmlTags(ev.description ?? '') || cleanTitle,
           courseCode: shortname,
           publishedAt: publishedIso,
@@ -466,7 +488,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       return {
         loggedIn: true,
         courseCount: payload.courseCount ?? 0,
-        rawItems,
+        rawItems: dedupMoodleRawItems(rawItems),
         discoveredIcsUrl: payload.discoveredIcsUrl || undefined,
       };
     } catch {
@@ -657,16 +679,28 @@ export class HcmusMoodleAdapter implements ISourceConnector {
     }
 
     const cfg = this.getConfig();
-    const baseUrl = normalizeMoodleUrl(cfg.baseUrl, this.source);
+    const rawBaseUrl = normalizeMoodleUrl(cfg.baseUrl, this.source);
+    const effectiveSource = inferMoodleSourceFromUrl(
+      cfg.icsUrl || rawBaseUrl,
+      this.source,
+    );
+    const baseUrl =
+      effectiveSource === 'FIT_MOODLE' &&
+      rawBaseUrl.includes('courses.hcmus.edu.vn') &&
+      !rawBaseUrl.includes('fit.')
+        ? 'https://courses.fit.hcmus.edu.vn'
+        : rawBaseUrl;
     const items: RawAcademicItem[] = [];
     const seenIds = new Set<string>();
     const sourceTag =
-      this.source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
-    const prefix = this.source === 'FIT_MOODLE' ? 'fit' : 'hcmus';
+      effectiveSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
+    const prefix = effectiveSource === 'FIT_MOODLE' ? 'fit' : 'hcmus';
+    let anyStrategySucceeded = false;
 
     // 1. Optional personal .ics calendar export URL
     if (cfg.icsUrl?.trim()) {
       const icsItems = await this.fetchIcsItems(cfg.icsUrl, baseUrl);
+      anyStrategySucceeded = true;
       for (const it of icsItems) {
         if (!seenIds.has(it.externalId)) {
           seenIds.add(it.externalId);
@@ -694,14 +728,17 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       }>('mod_assign_get_assignments').catch(() => null);
 
       if (assignData && !assignData.exception) {
+        anyStrategySucceeded = true;
         for (const course of assignData.courses ?? []) {
+          const shortname = decodeHtmlEntities(course.shortname).trim();
+          const fullname = decodeHtmlEntities(course.fullname).trim();
           for (const a of course.assignments ?? []) {
             const cleanTitle = cleanMoodleTitle(a.name);
             const sourceUrl = `${baseUrl}/mod/assign/view.php?id=${a.cmid}`;
             const extId = buildCanonicalMoodleExternalId({
-              source: this.source,
+              source: effectiveSource,
               url: sourceUrl,
-              courseCode: course.shortname,
+              courseCode: shortname,
               cleanTitle,
               fallbackId: a.id,
             });
@@ -717,16 +754,19 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
             items.push({
               externalId: extId,
-              source: this.source,
-              title: `[${course.shortname}] ${cleanTitle}`,
+              source: effectiveSource,
+              title:
+                shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+                  ? `[${shortname}] ${cleanTitle}`
+                  : cleanTitle,
               rawContent:
-                stripHtmlTags(a.intro ?? '') || `Bài tập môn ${course.fullname}`,
-              courseCode: course.shortname,
+                stripHtmlTags(a.intro ?? '') || `Bài tập môn ${fullname}`,
+              courseCode: shortname,
               publishedAt: publishedIso,
               deadlineAt: deadlineIso,
               sourceUrl,
               preDetectedCategory: 'DEADLINE',
-              tags: [sourceTag, course.shortname],
+              tags: [sourceTag, shortname].filter(Boolean),
             });
           }
         }
@@ -742,14 +782,17 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       }).catch(() => null);
 
       if (eventsData && !eventsData.exception) {
+        anyStrategySucceeded = true;
         for (const ev of eventsData.events ?? []) {
           if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
           const ts = resolveMoodleDeadlineEpochSec(ev);
           if (!ts) continue;
           const cleanTitle = cleanMoodleTitle(ev.name);
-          const shortname = ev.course?.shortname;
+          const shortname = ev.course?.shortname
+            ? decodeHtmlEntities(ev.course.shortname).trim()
+            : undefined;
           const extId = buildCanonicalMoodleExternalId({
-            source: this.source,
+            source: effectiveSource,
             url: ev.url,
             courseCode: shortname,
             cleanTitle,
@@ -760,8 +803,11 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           const deadlineIso = new Date(ts * 1000).toISOString();
           items.push({
             externalId: extId,
-            source: this.source,
-            title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
+            source: effectiveSource,
+            title:
+              shortname && !cleanTitle.toUpperCase().includes(shortname.toUpperCase())
+                ? `[${shortname}] ${cleanTitle}`
+                : cleanTitle,
             rawContent: stripHtmlTags(ev.description ?? '') || cleanTitle,
             courseCode: shortname,
             publishedAt: new Date().toISOString(),
@@ -777,6 +823,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         'core_webservice_get_site_info',
       ).catch(() => null);
       if (siteInfo && !siteInfo.exception && siteInfo.userid) {
+        anyStrategySucceeded = true;
         const notifData = await this.callRest<{
           notifications?: Array<{
             id: number;
@@ -797,14 +844,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             const extId = `${prefix}-notif-${n.id}`;
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
+            const cleanSubject = n.subject ? decodeHtmlEntities(n.subject) : '';
             const cleanBody = stripHtmlTags(
               n.fullmessagehtml ?? n.smallmessage ?? '',
             );
             items.push({
               externalId: extId,
-              source: this.source,
-              title: n.subject || `Thông báo Moodle #${n.id}`,
-              rawContent: cleanBody || n.subject || '',
+              source: effectiveSource,
+              title: cleanSubject || `Thông báo Moodle #${n.id}`,
+              rawContent: cleanBody || cleanSubject || '',
               publishedAt: new Date(n.timecreated * 1000).toISOString(),
               sourceUrl: n.contexturl ?? baseUrl,
               tags: [sourceTag, 'Thông báo'],
@@ -840,6 +888,9 @@ export class HcmusMoodleAdapter implements ISourceConnector {
               hiddenWin,
               baseUrl,
             );
+            if (harvested.loggedIn) {
+              anyStrategySucceeded = true;
+            }
             for (const it of harvested.rawItems) {
               if (!seenIds.has(it.externalId)) {
                 seenIds.add(it.externalId);
@@ -855,6 +906,14 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       }
     }
 
-    return { items };
+    if (!anyStrategySucceeded) {
+      return {
+        items: [],
+        skipReconcile: true,
+        notes: 'Phiên Moodle chưa sẵn sàng hoặc đã hết hạn',
+      };
+    }
+
+    return { items: dedupMoodleRawItems(items) };
   }
 }

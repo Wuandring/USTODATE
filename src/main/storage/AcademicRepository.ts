@@ -30,7 +30,16 @@ import type {
   WeeklyClassSession,
 } from '../../shared/types';
 import { calculateTranscriptOverview } from '../connectors/GpaCalculator';
-import { cleanMoodleTitle } from '../connectors/moodleEventUtils';
+import {
+  buildCanonicalMoodleExternalId,
+  cleanMoodleTitle,
+  decodeHtmlEntities,
+  extractMoodleModuleKey,
+  inferMoodleSourceFromUrl,
+  isEquivalentMoodleItem,
+  isRedundantMoodleSummary,
+  normalizeMoodleSourceTags,
+} from '../connectors/moodleEventUtils';
 import type { DatabaseManager } from './DatabaseManager';
 import { DEFAULT_FILTER_RULE } from './FilterSpecification';
 import {
@@ -140,6 +149,44 @@ export class AcademicRepository {
     return row ? this.rowToItem(row) : undefined;
   }
 
+  private refreshFtsEntry(
+    id: string,
+    item: {
+      title: string;
+      summary: string;
+      rawContent: string;
+      courseCode?: string;
+      lecturerName?: string;
+      senderEmail?: string;
+      locationText?: string;
+      campus: string;
+      category: string;
+      tags: string[];
+      attachmentNames: string[];
+    },
+  ): void {
+    const indexText = buildExpandedIndexText([
+      item.title,
+      item.summary,
+      item.rawContent,
+      item.courseCode,
+      item.lecturerName,
+      item.senderEmail,
+      item.locationText,
+      item.campus,
+      item.category,
+      ...item.tags,
+      ...item.attachmentNames,
+    ]);
+
+    this.dbManager.db
+      .prepare('DELETE FROM academic_items_fts WHERE item_id = ?')
+      .run(id);
+    this.dbManager.db
+      .prepare('INSERT INTO academic_items_fts (item_id, search_text) VALUES (?, ?)')
+      .run(id, indexText);
+  }
+
   upsertItem(
     item: Omit<UnifiedAcademicItem, 'id' | 'createdAt' | 'updatedAt'> & {
       id?: string;
@@ -147,31 +194,215 @@ export class AcademicRepository {
     },
   ): UnifiedAcademicItem {
     const now = new Date().toISOString();
-    let existing = this.getItemBySourceExternalId(item.source, item.externalId);
-    let resolvedExternalId = item.externalId;
+    const isMoodle =
+      item.source === 'HCMUS_MOODLE' || item.source === 'FIT_MOODLE';
 
-    // Fallback deduplication for Moodle items that came from different endpoints (.ics / REST / extension)
-    if (
-      !existing &&
-      (item.source === 'HCMUS_MOODLE' || item.source === 'FIT_MOODLE')
-    ) {
-      const targetClean = cleanMoodleTitle(item.title).toLowerCase();
-      const targetCourse = (item.courseCode ?? '').trim().toUpperCase();
-      const candidates = this.dbManager.db
-        .prepare('SELECT * FROM academic_items WHERE source = ?')
-        .all(item.source)
+    if (isMoodle && !item.isDemo) {
+      const allMoodle = this.dbManager.db
+        .prepare(
+          "SELECT * FROM academic_items WHERE is_demo = 0 AND source IN ('HCMUS_MOODLE', 'FIT_MOODLE')",
+        )
+        .all()
         .map((r) => this.rowToItem(r));
-      const matched = candidates.find(
+
+      const incomingCourse = item.courseCode
+        ? decodeHtmlEntities(item.courseCode).trim()
+        : undefined;
+      const incomingTitleClean = cleanMoodleTitle(item.title);
+      const matches = allMoodle.filter(
         (c) =>
-          (c.courseCode ?? '').trim().toUpperCase() === targetCourse &&
-          cleanMoodleTitle(c.title).toLowerCase() === targetClean,
+          (c.source === item.source && c.externalId === item.externalId) ||
+          isEquivalentMoodleItem(c, {
+            title: item.title,
+            courseCode: incomingCourse,
+            sourceUrl: item.sourceUrl,
+          }),
       );
-      if (matched) {
-        existing = matched;
-        resolvedExternalId = matched.externalId;
+
+      if (matches.length > 0) {
+        const primary =
+          matches.find(
+            (c) => c.source === item.source && c.externalId === item.externalId,
+          ) ??
+          matches.find((c) => c.source === 'FIT_MOODLE') ??
+          matches[0];
+
+        const extraIds = matches
+          .filter((m) => m.id !== primary.id)
+          .map((m) => m.id);
+        if (extraIds.length > 0) {
+          this.deleteItemsByIds(extraIds);
+        }
+
+        const hasFitUrl =
+          item.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn') ||
+          primary.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn');
+        const resolvedSource =
+          item.source === 'FIT_MOODLE' ||
+          primary.source === 'FIT_MOODLE' ||
+          hasFitUrl
+            ? 'FIT_MOODLE'
+            : 'HCMUS_MOODLE';
+
+        const primaryHasMod = Boolean(extractMoodleModuleKey(primary.sourceUrl));
+        const incomingHasMod = Boolean(extractMoodleModuleKey(item.sourceUrl));
+
+        const resolvedSourceUrl = incomingHasMod
+          ? item.sourceUrl
+          : primaryHasMod
+            ? primary.sourceUrl
+            : resolvedSource === 'FIT_MOODLE' &&
+                primary.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn') &&
+                !item.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn')
+              ? primary.sourceUrl
+              : (item.sourceUrl ?? primary.sourceUrl);
+
+        let resolvedExternalId: string;
+        if (primary.source === resolvedSource && primaryHasMod && !incomingHasMod) {
+          resolvedExternalId = primary.externalId;
+        } else if (item.source === resolvedSource) {
+          resolvedExternalId = item.externalId;
+        } else {
+          resolvedExternalId = buildCanonicalMoodleExternalId({
+            source: resolvedSource,
+            url: resolvedSourceUrl,
+            courseCode: incomingCourse ?? primary.courseCode,
+            cleanTitle: incomingTitleClean,
+            fallbackId: item.externalId,
+          });
+        }
+
+        const resolvedCourseCode =
+          (incomingCourse &&
+          incomingCourse.length >= (primary.courseCode?.length ?? 0)
+            ? incomingCourse
+            : decodeHtmlEntities(primary.courseCode ?? '').trim()) || undefined;
+        const cleanTitle =
+          incomingTitleClean || cleanMoodleTitle(primary.title);
+        const resolvedTitle =
+          resolvedCourseCode &&
+          !cleanTitle.toUpperCase().includes(resolvedCourseCode.toUpperCase())
+            ? `[${resolvedCourseCode}] ${cleanTitle}`
+            : cleanTitle;
+
+        const incomingSummary = decodeHtmlEntities(item.summary).trim();
+        const primarySummary = decodeHtmlEntities(primary.summary).trim();
+        const resolvedSummary =
+          isRedundantMoodleSummary(resolvedTitle, incomingSummary) &&
+          !isRedundantMoodleSummary(resolvedTitle, primarySummary)
+            ? primarySummary
+            : incomingSummary || primarySummary;
+
+        const incomingRaw = decodeHtmlEntities(item.rawContent).trim();
+        const primaryRaw = decodeHtmlEntities(primary.rawContent).trim();
+        const resolvedRawContent =
+          isRedundantMoodleSummary(resolvedTitle, incomingRaw) &&
+          !isRedundantMoodleSummary(resolvedTitle, primaryRaw)
+            ? primaryRaw
+            : incomingRaw || primaryRaw;
+
+        const mergedIsPinned =
+          matches.some((m) => m.isPinned) || item.isPinned;
+        const mergedIsRead = matches.some((m) => m.isRead) || item.isRead;
+        const resolvedTags = normalizeMoodleSourceTags(
+          [...primary.tags, ...item.tags],
+          resolvedSource,
+          resolvedCourseCode,
+        );
+
+        const collision = this.dbManager.db
+          .prepare(
+            'SELECT id FROM academic_items WHERE source = ? AND external_id = ? AND id != ?',
+          )
+          .all(resolvedSource, resolvedExternalId, primary.id);
+        if (collision.length > 0) {
+          this.deleteItemsByIds(collision.map((r) => String(r.id)));
+        }
+
+        this.dbManager.db
+          .prepare(
+            `UPDATE academic_items SET
+              external_id = ?, source = ?, category = ?, title = ?, raw_content = ?, summary = ?,
+              course_code = ?, lecturer_name = ?, sender_email = ?, published_at = ?, event_start_at = ?,
+              event_end_at = ?, deadline_at = ?, campus = ?, location_text = ?, registration_url = ?,
+              source_url = ?, attachment_names = ?, tags = ?, priority_score = ?, is_read = ?, is_pinned = ?,
+              is_important = ?, summarized_by = ?, content_hash = ?, is_demo = ?, updated_at = ?
+            WHERE id = ?`,
+          )
+          .run(
+            resolvedExternalId,
+            resolvedSource,
+            item.category,
+            resolvedTitle,
+            resolvedRawContent,
+            resolvedSummary,
+            resolvedCourseCode ?? null,
+            item.lecturerName ?? primary.lecturerName ?? null,
+            item.senderEmail ?? primary.senderEmail ?? null,
+            item.publishedAt,
+            item.eventStartAt ?? null,
+            item.eventEndAt ?? null,
+            item.deadlineAt ?? primary.deadlineAt ?? null,
+            item.campus,
+            item.locationText ?? primary.locationText ?? null,
+            item.registrationUrl ?? primary.registrationUrl ?? null,
+            resolvedSourceUrl ?? null,
+            JSON.stringify(item.attachmentNames),
+            JSON.stringify(resolvedTags),
+            item.priorityScore,
+            mergedIsRead ? 1 : 0,
+            mergedIsPinned ? 1 : 0,
+            item.isImportant ? 1 : 0,
+            item.summarizedBy,
+            item.contentHash,
+            0,
+            now,
+            primary.id,
+          );
+
+        this.refreshFtsEntry(primary.id, {
+          ...item,
+          title: resolvedTitle,
+          summary: resolvedSummary,
+          rawContent: resolvedRawContent,
+          courseCode: resolvedCourseCode,
+          tags: resolvedTags,
+        });
+
+        return this.getItemById(primary.id)!;
       }
     }
 
+    const resolvedSource = isMoodle
+      ? inferMoodleSourceFromUrl(item.sourceUrl, item.source as 'HCMUS_MOODLE' | 'FIT_MOODLE')
+      : item.source;
+    const resolvedCourseCode = isMoodle && item.courseCode
+      ? decodeHtmlEntities(item.courseCode).trim() || undefined
+      : item.courseCode;
+    const resolvedTitle = isMoodle
+      ? (() => {
+          const clean = cleanMoodleTitle(item.title);
+          return resolvedCourseCode &&
+            !clean.toUpperCase().includes(resolvedCourseCode.toUpperCase())
+            ? `[${resolvedCourseCode}] ${clean}`
+            : clean;
+        })()
+      : item.title;
+    const resolvedSummary = isMoodle
+      ? decodeHtmlEntities(item.summary).trim()
+      : item.summary;
+    const resolvedRawContent = isMoodle
+      ? decodeHtmlEntities(item.rawContent).trim()
+      : item.rawContent;
+    const resolvedTags = isMoodle
+      ? normalizeMoodleSourceTags(
+          item.tags,
+          resolvedSource as 'HCMUS_MOODLE' | 'FIT_MOODLE',
+          resolvedCourseCode,
+        )
+      : item.tags;
+
+    const existing = this.getItemBySourceExternalId(resolvedSource, item.externalId);
     const id = existing?.id ?? item.id ?? randomUUID();
     const createdAt = existing?.createdAt ?? now;
 
@@ -217,13 +448,13 @@ export class AcademicRepository {
       )
       .run(
         id,
-        resolvedExternalId,
-        item.source,
+        item.externalId,
+        resolvedSource,
         item.category,
-        item.title,
-        item.rawContent,
-        item.summary,
-        item.courseCode ?? null,
+        resolvedTitle,
+        resolvedRawContent,
+        resolvedSummary,
+        resolvedCourseCode ?? null,
         item.lecturerName ?? null,
         item.senderEmail ?? null,
         item.publishedAt,
@@ -235,7 +466,7 @@ export class AcademicRepository {
         item.registrationUrl ?? null,
         item.sourceUrl ?? null,
         JSON.stringify(item.attachmentNames),
-        JSON.stringify(item.tags),
+        JSON.stringify(resolvedTags),
         item.priorityScore,
         existing ? (existing.isRead ? 1 : 0) : item.isRead ? 1 : 0,
         existing ? (existing.isPinned ? 1 : 0) : item.isPinned ? 1 : 0,
@@ -247,27 +478,14 @@ export class AcademicRepository {
         now,
       );
 
-    // Refresh FTS5 entry
-    const indexText = buildExpandedIndexText([
-      item.title,
-      item.summary,
-      item.rawContent,
-      item.courseCode,
-      item.lecturerName,
-      item.senderEmail,
-      item.locationText,
-      item.campus,
-      item.category,
-      ...item.tags,
-      ...item.attachmentNames,
-    ]);
-
-    this.dbManager.db
-      .prepare('DELETE FROM academic_items_fts WHERE item_id = ?')
-      .run(id);
-    this.dbManager.db
-      .prepare('INSERT INTO academic_items_fts (item_id, search_text) VALUES (?, ?)')
-      .run(id, indexText);
+    this.refreshFtsEntry(id, {
+      ...item,
+      title: resolvedTitle,
+      summary: resolvedSummary,
+      rawContent: resolvedRawContent,
+      courseCode: resolvedCourseCode,
+      tags: resolvedTags,
+    });
 
     return this.getItemById(id)!;
   }
@@ -1056,7 +1274,8 @@ export class AcademicRepository {
   }
 
   /**
-   * One-time migration cleanup for legacy fake DOM items & duplicate Moodle entries.
+   * Startup and migration cleanup for legacy DOM items, HTML entities, and
+   * cross-source (HCMUS_MOODLE + FIT_MOODLE) duplicate Moodle deadlines.
    */
   cleanupLegacyDuplicateItems(): number {
     const domRows = this.dbManager.db
@@ -1073,18 +1292,179 @@ export class AcademicRepository {
       .all()
       .map((r) => this.rowToItem(r));
 
-    const seenKeys = new Set<string>();
-    const dupIds: string[] = [];
-    for (const item of allRows) {
-      const key = `${item.source}|${(item.courseCode ?? '').trim().toUpperCase()}|${cleanMoodleTitle(item.title).toLowerCase()}`;
-      if (seenKeys.has(key)) {
-        if (!item.isPinned) dupIds.push(item.id);
+    const clusters: UnifiedAcademicItem[][] = [];
+    for (const row of allRows) {
+      const target = clusters.find((cluster) =>
+        cluster.some((member) => isEquivalentMoodleItem(member, row)),
+      );
+      if (target) {
+        target.push(row);
       } else {
-        seenKeys.add(key);
+        clusters.push([row]);
       }
     }
-    removed += this.deleteItemsByIds(dupIds);
+
+    const scoreRow = (r: UnifiedAcademicItem): number =>
+      (r.isPinned ? 100 : 0) +
+      (r.source === 'FIT_MOODLE' ||
+      r.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn')
+        ? 40
+        : 0) +
+      (extractMoodleModuleKey(r.sourceUrl) ? 30 : 0) +
+      (!isRedundantMoodleSummary(r.title, r.summary) ? 20 : 0);
+
+    for (const cluster of clusters) {
+      const sorted = [...cluster].sort((a, b) => {
+        const diff = scoreRow(b) - scoreRow(a);
+        if (diff !== 0) return diff;
+        return b.updatedAt.localeCompare(a.updatedAt);
+      });
+
+      const survivor = sorted[0];
+      const losers = sorted.slice(1).filter((r) => !r.isPinned);
+      if (losers.length > 0) {
+        removed += this.deleteItemsByIds(losers.map((r) => r.id));
+      }
+
+      const mergedPinned = sorted.some((r) => r.isPinned);
+      const mergedRead = sorted.some((r) => r.isRead);
+      const hasFit = sorted.some(
+        (r) =>
+          r.source === 'FIT_MOODLE' ||
+          r.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn'),
+      );
+      const survivorExplicitGeneralMod =
+        Boolean(extractMoodleModuleKey(survivor.sourceUrl)) &&
+        survivor.source === 'HCMUS_MOODLE' &&
+        !survivor.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn');
+      const resolvedSource: 'HCMUS_MOODLE' | 'FIT_MOODLE' =
+        hasFit && !survivorExplicitGeneralMod
+          ? 'FIT_MOODLE'
+          : (survivor.source as 'HCMUS_MOODLE' | 'FIT_MOODLE');
+
+      const resolvedCourseCode =
+        sorted
+          .map((r) => decodeHtmlEntities(r.courseCode ?? '').trim())
+          .filter(Boolean)
+          .sort((a, b) => b.length - a.length)[0] || undefined;
+
+      const cleanTitle = cleanMoodleTitle(survivor.title);
+      const resolvedTitle =
+        resolvedCourseCode &&
+        !cleanTitle.toUpperCase().includes(resolvedCourseCode.toUpperCase())
+          ? `[${resolvedCourseCode}] ${cleanTitle}`
+          : cleanTitle;
+
+      const resolvedSourceUrl =
+        sorted.find((r) => Boolean(extractMoodleModuleKey(r.sourceUrl)))
+          ?.sourceUrl ??
+        sorted.find((r) =>
+          resolvedSource === 'FIT_MOODLE'
+            ? r.sourceUrl?.toLowerCase().includes('fit.hcmus.edu.vn')
+            : r.source === resolvedSource,
+        )?.sourceUrl ??
+        survivor.sourceUrl;
+
+      const richSummaryRow = sorted.find(
+        (r) => !isRedundantMoodleSummary(resolvedTitle, r.summary),
+      );
+      const resolvedSummary = decodeHtmlEntities(
+        richSummaryRow?.summary ?? survivor.summary,
+      ).trim();
+
+      const richRawRow = sorted.find(
+        (r) => !isRedundantMoodleSummary(resolvedTitle, r.rawContent),
+      );
+      const resolvedRawContent = decodeHtmlEntities(
+        richRawRow?.rawContent ?? survivor.rawContent,
+      ).trim();
+
+      const resolvedDeadlineAt =
+        survivor.deadlineAt ?? sorted.find((r) => r.deadlineAt)?.deadlineAt;
+      const resolvedTags = normalizeMoodleSourceTags(
+        sorted.flatMap((r) => r.tags),
+        resolvedSource,
+        resolvedCourseCode,
+      );
+
+      const resolvedExternalId =
+        survivor.source === resolvedSource
+          ? survivor.externalId
+          : buildCanonicalMoodleExternalId({
+              source: resolvedSource,
+              url: resolvedSourceUrl,
+              courseCode: resolvedCourseCode,
+              cleanTitle,
+              fallbackId: survivor.externalId,
+            });
+
+      const changed =
+        resolvedSource !== survivor.source ||
+        resolvedExternalId !== survivor.externalId ||
+        resolvedTitle !== survivor.title ||
+        resolvedSummary !== survivor.summary ||
+        resolvedRawContent !== survivor.rawContent ||
+        resolvedSourceUrl !== survivor.sourceUrl ||
+        resolvedCourseCode !== survivor.courseCode ||
+        resolvedDeadlineAt !== survivor.deadlineAt ||
+        mergedPinned !== survivor.isPinned ||
+        mergedRead !== survivor.isRead ||
+        JSON.stringify(resolvedTags) !== JSON.stringify(survivor.tags);
+
+      if (changed) {
+        const collision = this.dbManager.db
+          .prepare(
+            'SELECT id FROM academic_items WHERE source = ? AND external_id = ? AND id != ?',
+          )
+          .all(resolvedSource, resolvedExternalId, survivor.id);
+        if (collision.length > 0) {
+          removed += this.deleteItemsByIds(collision.map((r) => String(r.id)));
+        }
+
+        this.dbManager.db
+          .prepare(
+            `UPDATE academic_items SET
+              external_id = ?, source = ?, title = ?, raw_content = ?, summary = ?,
+              course_code = ?, deadline_at = ?, source_url = ?, tags = ?,
+              is_pinned = ?, is_read = ?
+            WHERE id = ?`,
+          )
+          .run(
+            resolvedExternalId,
+            resolvedSource,
+            resolvedTitle,
+            resolvedRawContent,
+            resolvedSummary,
+            resolvedCourseCode ?? null,
+            resolvedDeadlineAt ?? null,
+            resolvedSourceUrl ?? null,
+            JSON.stringify(resolvedTags),
+            mergedPinned ? 1 : 0,
+            mergedRead ? 1 : 0,
+            survivor.id,
+          );
+
+        this.refreshFtsEntry(survivor.id, {
+          ...survivor,
+          title: resolvedTitle,
+          summary: resolvedSummary,
+          rawContent: resolvedRawContent,
+          courseCode: resolvedCourseCode,
+          tags: resolvedTags,
+        });
+      }
+    }
+
     return removed;
+  }
+
+  countNonDemoItemsBySource(source: SourceType): number {
+    const row = this.dbManager.db
+      .prepare(
+        'SELECT COUNT(*) AS cnt FROM academic_items WHERE source = ? AND is_demo = 0',
+      )
+      .get(source);
+    return Number(row?.cnt ?? 0);
   }
 
   countItems(): number {

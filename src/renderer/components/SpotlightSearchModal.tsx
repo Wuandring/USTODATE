@@ -107,7 +107,8 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
                   className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-1.5"
                 >
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
-                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]} · {item.campus}
+                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]}
+                    {item.campus !== 'UNKNOWN' ? ` · ${item.campus}` : ''}
                   </p>
                   <h3 className="text-[15px] font-semibold">{item.title}</h3>
                   <p className="text-[14px] font-normal leading-relaxed">

@@ -118,7 +118,8 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
               >
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
-                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]} · {item.campus}
+                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]}
+                    {item.campus !== 'UNKNOWN' ? ` · ${item.campus}` : ''}
                   </p>
 
                   <h2 className="text-[15.5px] font-semibold leading-snug">

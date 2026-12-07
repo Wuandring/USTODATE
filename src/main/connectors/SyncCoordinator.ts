@@ -65,6 +65,7 @@ export class SyncCoordinator {
         lastSyncedAt: prev?.lastSyncedAt,
         lastError: prev?.lastError,
         itemsSyncedLastRun: prev?.itemsSyncedLastRun ?? 0,
+        cachedItemCount: this.repo.countNonDemoItemsBySource(c.source),
       };
     });
 
@@ -78,6 +79,7 @@ export class SyncCoordinator {
         ? new Date().toISOString()
         : undefined,
       itemsSyncedLastRun: this.fbBridge.getIngestedCount(),
+      cachedItemCount: this.repo.countNonDemoItemsBySource('FB_GROUP'),
     });
 
     return {
@@ -104,12 +106,15 @@ export class SyncCoordinator {
             newlySaved = results.filter((r) => !r.shouldStop).length;
           }
           if (
+            !out.skipReconcile &&
             connector.isConfigured() &&
             (connector.source === 'HCMUS_MOODLE' || connector.source === 'FIT_MOODLE')
           ) {
             this.repo.reconcileSourceItems(
               connector.source,
-              out.items.map((i) => i.externalId),
+              out.items
+                .filter((i) => i.source === connector.source)
+                .map((i) => i.externalId),
             );
           }
           this.repo.saveConnectorStatus({
