@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_TRUSTED_FB_AUTHORS } from '../../shared/hcmus-constants';
 import type {
   CampusCode,
   ItemCategory,
@@ -10,6 +11,7 @@ import {
   extractEventAndDeadlineDates,
   extractRegistrationUrl,
 } from './CampusExtractor';
+import { evaluateFbGroupPost } from './FbPostClassifier';
 
 export interface SummarizationResult {
   summary: string;
@@ -20,6 +22,7 @@ export interface SummarizationResult {
   deadlineAt?: string;
   registrationUrl?: string;
   isImportant: boolean;
+  isRejectedQaOrSpam?: boolean;
   priorityScore: number;
   tags: string[];
   summarizedBy: 'GEMINI' | 'LOCAL_HEURISTIC';
@@ -57,6 +60,9 @@ const GeminiResponseSchema = z.object({
   deadlineAt: z.string().nullable().optional(),
   registrationUrl: z.string().nullable().optional(),
   isImportant: z.boolean(),
+  postIntent: z
+    .enum(['OFFICIAL_ANNOUNCEMENT', 'STUDENT_QA', 'IRRELEVANT'])
+    .default('OFFICIAL_ANNOUNCEMENT'),
   priorityScore: z.number().min(0).max(100),
   tags: z.array(z.string()).default([]),
 });
@@ -67,6 +73,7 @@ export class GeminiFlashStrategy implements ISummarizerStrategy {
   constructor(
     private readonly getApiKey: () => string | undefined,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly getTrustedFbAuthors: () => string[] = () => DEFAULT_TRUSTED_FB_AUTHORS,
   ) {}
 
   async summarize(input: SummarizerInput): Promise<SummarizationResult> {
@@ -97,7 +104,8 @@ Hãy đọc kỹ thông báo (kể cả nội dung file đính kèm) và trả v
 - eventStartAt: ISO-8601 (+07:00) nếu là sự kiện/chuyên đề/lịch thi có ngày giờ, ngược lại null.
 - deadlineAt: ISO-8601 (+07:00) nếu có hạn chót nộp bài/đăng ký, ngược lại null.
 - registrationUrl: Link form đăng ký (forms.gle, forms.office.com, hcmus.drl.vn) nếu có, ngược lại null.
-- isImportant: true nếu liên quan ĐRL, chuyên đề, lịch thi, deadline, thông báo giảng viên/học vụ; false nếu là quảng cáo/spam không liên quan sinh viên.
+- isImportant: true nếu là thông báo học vụ/ĐRL/chuyên đề/học phí/lịch thi/giảng viên; false nếu là bài sinh viên hỏi đáp hoặc quảng cáo.
+- postIntent: Chọn 'OFFICIAL_ANNOUNCEMENT' nếu là thông báo chính thức (kể cả khi cán bộ CTSV/giáo vụ/Đoàn-Hội dùng nick cá nhân để đăng theo format thông báo); chọn 'STUDENT_QA' nếu là sinh viên đăng bài hỏi han, xin review, tìm nhóm, nhặt/rơi đồ; chọn 'IRRELEVANT' nếu là quảng cáo/spam.
 - priorityScore: 0 đến 100.
 - tags: Tối đa 4 nhãn ngắn (vd: ["ĐRL", "+5đ", "CS2", "K23"]).
 
@@ -131,6 +139,27 @@ ${combinedBody}`;
     }
 
     const parsed = GeminiResponseSchema.parse(JSON.parse(rawText));
+    let rejected = parsed.postIntent !== 'OFFICIAL_ANNOUNCEMENT' && !input.item.fbMeta?.isManualPin;
+
+    // Double-check FB anonymous posts locally even if Gemini wasn't sure
+    if (input.item.source === 'FB_GROUP' && !input.item.fbMeta?.isManualPin) {
+      const fbCheck = evaluateFbGroupPost({
+        title: input.item.title,
+        content: input.item.rawContent,
+        author: input.item.lecturerName,
+        authorRole: input.item.fbMeta?.authorRole,
+        isPinnedOrFeatured: input.item.fbMeta?.isPinnedOrFeatured,
+        isManualPin: input.item.fbMeta?.isManualPin,
+        trustedAuthors: this.getTrustedFbAuthors(),
+      });
+      if (fbCheck.intent !== 'OFFICIAL_ANNOUNCEMENT' && parsed.postIntent !== 'OFFICIAL_ANNOUNCEMENT') {
+        rejected = true;
+      }
+      if (input.item.fbMeta?.authorRole === 'ANONYMOUS') {
+        rejected = true;
+      }
+    }
+
     return {
       summary: parsed.summary,
       category: parsed.category,
@@ -139,8 +168,9 @@ ${combinedBody}`;
       eventStartAt: parsed.eventStartAt ?? input.item.eventStartAt,
       deadlineAt: parsed.deadlineAt ?? input.item.deadlineAt,
       registrationUrl: parsed.registrationUrl ?? undefined,
-      isImportant: parsed.isImportant,
-      priorityScore: Math.round(parsed.priorityScore),
+      isImportant: rejected ? false : parsed.isImportant,
+      isRejectedQaOrSpam: rejected,
+      priorityScore: rejected ? 0 : Math.round(parsed.priorityScore),
       tags: parsed.tags.slice(0, 5),
       summarizedBy: 'GEMINI',
     };
@@ -149,6 +179,10 @@ ${combinedBody}`;
 
 export class LocalHeuristicStrategy implements ISummarizerStrategy {
   readonly name = 'LOCAL_HEURISTIC';
+
+  constructor(
+    private readonly getTrustedFbAuthors: () => string[] = () => DEFAULT_TRUSTED_FB_AUTHORS,
+  ) {}
 
   async summarize(input: SummarizerInput): Promise<SummarizationResult> {
     const fullText = [
@@ -164,6 +198,23 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       `${input.item.senderEmail ?? ''} ${input.item.lecturerName ?? ''}`,
     );
 
+    // 4-Layer Facebook Group Announcement vs. Student Q&A Gate
+    let isRejectedFbQa = false;
+    if (input.item.source === 'FB_GROUP') {
+      const fbVerdict = evaluateFbGroupPost({
+        title: input.item.title,
+        content: input.item.rawContent,
+        author: input.item.lecturerName,
+        authorRole: input.item.fbMeta?.authorRole,
+        isPinnedOrFeatured: input.item.fbMeta?.isPinnedOrFeatured,
+        isManualPin: input.item.fbMeta?.isManualPin,
+        trustedAuthors: this.getTrustedFbAuthors(),
+      });
+      if (fbVerdict.intent !== 'OFFICIAL_ANNOUNCEMENT') {
+        isRejectedFbQa = true;
+      }
+    }
+
     const category = this.classifyCategory(input.item, norm, senderNorm);
     const campusInfo = detectHcmusCampus(fullText, input.item.locationHint);
     const registrationUrl = extractRegistrationUrl(fullText);
@@ -174,6 +225,8 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       /(khuyen mai|giam gia|shopee|lazada|tuyen dung sale|voucher|quang cao)/.test(
         norm,
       );
+
+    const rejected = isRejectedFbQa || isSpam;
 
     const tags = new Set<string>(input.item.tags ?? []);
     if (category === 'DRL') tags.add('ĐRL');
@@ -215,8 +268,9 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       eventStartAt,
       deadlineAt,
       registrationUrl,
-      isImportant: !isSpam && priorityScore >= 55,
-      priorityScore,
+      isImportant: !rejected && priorityScore >= 55,
+      isRejectedQaOrSpam: rejected,
+      priorityScore: rejected ? 0 : priorityScore,
       tags: Array.from(tags).slice(0, 5),
       summarizedBy: 'LOCAL_HEURISTIC',
     };

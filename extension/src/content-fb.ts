@@ -28,12 +28,57 @@ function isPinnedGroup(groupTitle: string, pinnedList: string[]): boolean {
   return pinnedList.some((g) => normTitle.includes(normalizeText(g)));
 }
 
-function extractPostInfo(article: Element): {
+interface ExtractedPostInfo {
   externalId: string;
   author: string;
+  authorRole: 'ADMIN' | 'MODERATOR' | 'MEMBER' | 'ANONYMOUS';
+  isPinnedOrFeatured: boolean;
   content: string;
   postUrl: string;
-} | null {
+}
+
+function detectAuthorRoleAndPin(article: Element, authorText: string): {
+  authorRole: ExtractedPostInfo['authorRole'];
+  isPinnedOrFeatured: boolean;
+} {
+  const headerText = normalizeText(
+    Array.from(article.querySelectorAll('span, div'))
+      .slice(0, 20)
+      .map((n) => n.textContent ?? '')
+      .join(' ') +
+      ' ' +
+      authorText,
+  );
+
+  let authorRole: ExtractedPostInfo['authorRole'] = 'MEMBER';
+  if (
+    headerText.includes('thanh vien an danh') ||
+    headerText.includes('nguoi tham gia an danh') ||
+    headerText.includes('anonymous')
+  ) {
+    authorRole = 'ANONYMOUS';
+  } else if (
+    headerText.includes('quan tri vien') ||
+    /\badmin\b/.test(headerText)
+  ) {
+    authorRole = 'ADMIN';
+  } else if (
+    headerText.includes('nguoi kiem duyet') ||
+    /\bmoderator\b/.test(headerText)
+  ) {
+    authorRole = 'MODERATOR';
+  }
+
+  const isPinnedOrFeatured =
+    headerText.includes('dang chu y') ||
+    headerText.includes('da ghim') ||
+    /\bfeatured\b/.test(headerText) ||
+    /\bpinned\b/.test(headerText);
+
+  return { authorRole, isPinnedOrFeatured };
+}
+
+function extractPostInfo(article: Element): ExtractedPostInfo | null {
   const msgEl =
     article.querySelector('[data-ad-preview="message"]') ??
     article.querySelector('[dir="auto"]');
@@ -45,11 +90,14 @@ function extractPostInfo(article: Element): {
   );
   const postUrl = linkEl?.href ?? window.location.href;
   const authorEl = article.querySelector('h2, h3, strong');
-  const author = authorEl?.textContent?.trim() ?? 'Ban tổ chức / Thành viên';
+  const author = authorEl?.textContent?.trim() ?? 'Thành viên';
+  const { authorRole, isPinnedOrFeatured } = detectAuthorRoleAndPin(article, author);
 
   return {
     externalId: quickHash(`${getCurrentGroupTitle()}|${content.slice(0, 140)}`),
     author,
+    authorRole,
+    isPinnedOrFeatured,
     content: content.slice(0, 3500),
     postUrl,
   };
@@ -60,9 +108,9 @@ function injectPinButton(article: Element, groupName: string): void {
   article.setAttribute('data-ustodate-bound', '1');
 
   const btn = document.createElement('button');
-  btn.textContent = '🌱 Ghim về USTODATE';
+  btn.textContent = 'Ghim về USTODATE';
   btn.style.cssText =
-    'margin:6px 0;padding:5px 10px;border:2px solid #243238;border-radius:10px;background:#fff2a6;color:#243238;font-weight:700;font-size:12px;cursor:pointer;box-shadow:0 2px 0 #243238;';
+    'margin:6px 0;padding:5px 10px;border:1.5px solid #243238;border-radius:6px;background:#fff3b8;color:#243238;font-weight:600;font-size:12px;cursor:pointer;box-shadow:2px 2px 0 #cbbfa9;';
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -72,10 +120,10 @@ function injectPinButton(article: Element, groupName: string): void {
     chrome.runtime.sendMessage(
       {
         type: 'PUSH_FB_POST',
-        payload: { ...info, groupName },
+        payload: { ...info, groupName, isManualPin: true },
       },
       (res) => {
-        btn.textContent = res?.ok ? '✅ Đã gửi về bàn học!' : '⚠️ App chưa mở';
+        btn.textContent = res?.ok ? 'Đã lưu về lịch' : 'Chưa mở app USTODATE';
       },
     );
   });
@@ -102,7 +150,7 @@ function scanVisibleFeed(): void {
 
       chrome.runtime.sendMessage({
         type: 'PUSH_FB_POST',
-        payload: { ...info, groupName },
+        payload: { ...info, groupName, isManualPin: false },
       });
     });
   });

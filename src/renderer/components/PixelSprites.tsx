@@ -129,3 +129,77 @@ export const PixelPip: React.FC<{ type: StickerType; size?: number }> = ({
     </svg>
   );
 };
+
+/**
+ * Tiny 16x16 pixel potted plant desk prop.
+ */
+export const PixelPlantPot: React.FC<{ size?: number }> = ({ size = 20 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    aria-hidden="true"
+  >
+    {/* Leaves */}
+    <rect x="7" y="4" width="2" height="5" fill="#2D6A4F" />
+    <rect x="4" y="4" width="3" height="2" fill="#52B788" />
+    <rect x="9" y="3" width="3" height="2" fill="#74C69D" />
+    <rect x="5" y="6" width="2" height="1" fill="#40916C" />
+    {/* Terracotta pot */}
+    <rect x="4" y="9" width="8" height="2" fill="#C97A4B" />
+    <rect x="5" y="11" width="6" height="3" fill="#A85D34" />
+    <rect x="5" y="9" width="2" height="1" fill="#E39D71" />
+  </svg>
+);
+
+/**
+ * Warm 16x16 pixel mug with subtle steam for empty-day resting state.
+ */
+export const PixelCoffeeMug: React.FC<{ size?: number }> = ({ size = 28 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    shapeRendering="crispEdges"
+    aria-hidden="true"
+  >
+    {/* Steam */}
+    <rect x="5" y="2" width="1" height="2" fill="currentColor" opacity="0.45" />
+    <rect x="8" y="1" width="1" height="3" fill="currentColor" opacity="0.45" />
+    {/* Mug body */}
+    <rect x="3" y="6" width="8" height="7" fill="#FFF3B8" stroke="#243238" strokeWidth="1" />
+    <rect x="4" y="6" width="6" height="2" fill="#8C5A3C" />
+    {/* Handle */}
+    <rect x="11" y="7" width="2" height="1" fill="#243238" />
+    <rect x="12" y="8" width="1" height="3" fill="#243238" />
+    <rect x="11" y="11" width="2" height="1" fill="#243238" />
+  </svg>
+);
+
+/**
+ * Compact 10x10 pixel bookmark ribbon for pinned items.
+ */
+export const PixelPinFlag: React.FC<{ pinned: boolean; size?: number }> = ({
+  pinned,
+  size = 11,
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 10 10"
+    shapeRendering="crispEdges"
+    aria-hidden="true"
+  >
+    <rect
+      x="2"
+      y="1"
+      width="6"
+      height="8"
+      fill={pinned ? '#E09F1F' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.2"
+    />
+    {pinned && <rect x="4" y="7" width="2" height="2" fill="var(--paper-soft)" />}
+  </svg>
+);

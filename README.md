@@ -1,84 +1,98 @@
-# 🌱 USTODATE — Bàn Học Thông Minh Chạy Nền cho Sinh Viên HCMUS / FIT
+# USTODATE — Góc học tập gọn gàng cho sinh viên Tự Nhiên
 
-**USTODATE** là ứng dụng Desktop miễn phí 100%, chạy nền siêu nhẹ ngay khi bật Windows (`--hidden`), giúp sinh viên ĐH Khoa học Tự nhiên ĐHQG-HCM (đặc biệt Khoa CNTT — FIT) tự chủ hoàn toàn thông báo học tập, điểm rèn luyện, chuyên đề, mail giảng viên, lịch học, lịch thi và GPA trên giao diện **Bàn Học Nắng Sớm Indie Game + Lịch Bàn Locket**.
+**USTODATE** là ứng dụng miễn phí chạy trên Windows, giúp bạn gom tất cả những thông báo dễ bị trôi nhất trong ngày — từ **email Outlook của trường, bài tập trên Moodle, lịch thi & học phí trên Portal, tin tức CTSV** cho đến **bài đăng trong các Group Facebook trường** — về chung một tờ lịch gọn nhẹ trên màn hình.
 
----
-
-## ✨ Tính năng nổi bật
-
-1. **Zero-Window Daemon (Chạy nền tối ưu RAM):**
-   - Tự khởi động cùng Windows ở chế độ ẩn dưới khay hệ thống (`--hidden`), **không giữ cửa sổ Chromium Renderer** trong RAM khi thu gọn.
-   - Đóng cửa sổ sẽ giải phóng hoàn toàn tiến trình giao diện; hệ thống vẫn quét tin định kỳ, chạy cầu nối Extension và bắn Windows Toast Notification cho deadline gấp / ĐRL / chuyên đề.
-2. **Lịch Bàn Locket ("Nắng Sớm Tự Nhiên" & Chế độ Đèn Bàn Đêm):**
-   - Lưới ô vuông bo tròn kiểu Locket kèm sticker phân loại (`📚 Học`, `⭐ ĐRL`, `🎤 Chuyên đề`, `⏰ Deadline`, `📝 Lịch thi`, `👩‍🏫 Giảng viên`).
-   - Tự động nhận diện **2 cơ sở HCMUS**: **`CS1` (227 Nguyễn Văn Cừ, Q.5)**, **`CS2` (Linh Trung, Thủ Đức)**, và **`ONLINE`**.
-   - **Cảnh báo chạy cơ sở trong ngày (`⚡ 1↔2`):** Tự động gắn cờ khi cùng một ngày vừa có lịch học ở CS2 vừa có chuyên đề/lịch thi ở CS1 (hoặc ngược lại).
-   - Bấm vào icon **Đèn Bàn Học** trên góc phải để chuyển đổi mượt mà giữa **Nắng Sớm** và **Đèn Bàn Đêm**.
-3. **Smart Search Tiếng Việt (`Ctrl + Shift + U` toàn cục):**
-   - Tìm kiếm tức thì không dấu + hiểu từ viết tắt sinh viên KHTN (`drl`, `cd`, `seminar`, `cs1`, `nvc`, `cs2`, `lt`, `tkb`, `nghi hoc`, tên giảng viên) qua **SQLite FTS5**.
-4. **Tóm tắt Mail & File Đính Kèm (`.pdf`, `.docx`, `.xlsx`):**
-   - Đọc nội dung tệp đính kèm ngay trên máy và tóm tắt ngữ nghĩa 2–3 dòng bằng **Google Gemini 2.5 Flash (Free Tier)** — tự động fallback về bộ phân tích tiếng Việt cục bộ (`LocalHeuristicStrategy`) khi offline hoặc chưa nhập API key.
-   - Tự bóc link Form đăng ký (`forms.gle`, `forms.office.com`, `hcmus.drl.vn`) thành nút bấm 1 chạm **Mở Form ĐK**.
-   - Hỗ trợ kéo thả trực tiếp file `.pdf`, `.docx`, `.xlsx`, `.eml` lên bàn học để tóm tắt và ghim lên lịch.
-5. **5 Kênh Dữ Liệu Hợp Nhất:**
-   - **FIT@HCMUS Moodle** (`courses.fit.hcmus.edu.vn`) thông qua MCP Server [pnthuc/fit-hcmus-mcp](https://github.com/pnthuc/fit-hcmus-mcp) (gắn sẵn trong `vendor/fit-hcmus-mcp`).
-   - **HCMUS Student Portal** (`student.hcmus.edu.vn` / `portal.hcmus.edu.vn`): đồng bộ Thời khóa biểu, Lịch thi, Bảng điểm và tự tính **GPA/CPA thang 4 & thang 10** (loại trừ GDTC/GDQP, giữ điểm cao nhất khi học cải thiện).
-   - **Outlook Sinh viên (`@student.hcmus.edu.vn`)**: đăng nhập phiên cô lập hỗ trợ xác thực 2 lớp (2FA) mà không cần quyền Admin Azure AD của trường.
-   - **Web chính thức (`ctsv.hcmus.edu.vn`, `fit.hcmus.edu.vn`)**: tự động quét tin mới.
-   - **Group & Fanpage Facebook** (`extension/`): Extension Chrome/Edge Manifest V3 đẩy bài từ các Group kín trường/khoa về `127.0.0.1:47821` an toàn, không lo khóa tài khoản FB.
+Ứng dụng tự thu xuống khay hệ thống (góc dưới bên phải màn hình Windows) để chạy ngầm rất nhẹ. Bạn chỉ cần bật máy lên là có thể yên tâm làm việc khác, tới gần hạn nộp bài, đóng học phí hay có đợt cộng điểm rèn luyện thì thông báo sẽ tự hiện lên.
 
 ---
 
-## 🏗️ Kiến trúc Hexagonal & 6 Design Patterns
+## Những việc USTODATE làm giúp bạn
 
-| Design Pattern | Thành phần trong `src/main/` | Vai trò |
-|---|---|---|
-| **1. Adapter** | `connectors/ISourceConnector.ts`, `FitMoodleMcpAdapter.ts`, `HcmusPortalAdapter.ts`, `OutlookMailAdapter.ts`, `HcmusWebFeedAdapter.ts`, `FbExtensionBridgeAdapter.ts` | Chuẩn hóa 5 nguồn dữ liệu khác nhau về `RawAcademicItem` |
-| **2. Chain of Responsibility** | `pipeline/IngestionPipeline.ts` | Chuỗi xử lý `Deduplication` → `AttachmentExtract` → `SummarizeClassify` → `CampusAndFormExtract` → `PersistAndNotify` |
-| **3. Strategy + Fallback** | `pipeline/AttachmentParsers.ts`, `pipeline/SummarizerStrategies.ts` | Chọn bộ đọc PDF/DOCX/XLSX theo đuôi tệp; tóm tắt Gemini Flash tự rơi êm về `LocalHeuristicStrategy` |
-| **4. Repository + Specification** | `storage/AcademicRepository.ts`, `storage/FilterSpecification.ts` | SQLite + FTS5 tiếng Việt không dấu; cây quy tắc lọc `And`/`Or`/`Not` cấu hình từ Settings |
-| **5. Observer / Event Bus** | `events/DomainEventBus.ts`, `events/WindowsToastSubscriber.ts` | Phát sự kiện cho Toast Windows & UI IPC (tự hủy đăng ký khi đóng cửa sổ) |
-| **6. Lazy Init + Disposable** | `lifecycle/WindowLifecycleManager.ts` | Khởi tạo lười & hủy hẳn `BrowserWindow` khi thu xuống Tray để giữ RAM ở mức tối thiểu |
-
----
-
-## 🚀 Cài đặt & Chạy ứng dụng
-
-### Yêu cầu
-- **Windows 10/11** với **Node.js >= 22** (dùng sẵn `node:sqlite` + FTS5 tích hợp, **không cần** cài Visual Studio C++ Build Tools hay Rust).
-
-### Các bước chạy
-```powershell
-# 1. Cài đặt phụ thuộc & build fit-hcmus-mcp (chạy 1 lần)
-npm install
-cd vendor/fit-hcmus-mcp; npm install; npm run build; cd ../..
-
-# 2. Chạy chế độ phát triển
-npm run dev
-
-# 3. Build bản production + Extension Chrome/Edge
-npm run build
-
-# 4. Chạy ngầm ở khay hệ thống (Startup mode)
-.\node_modules\.bin\electron.cmd . --hidden
-```
-
-### Nạp Extension cho Group Facebook & Portal (Chrome / Edge)
-1. Chạy `npm run build` (hoặc `npm run build:extension`) để biên dịch thư mục `extension/`.
-2. Mở Chrome/Edge → `chrome://extensions` (hoặc `edge://extensions`) → bật **Developer mode**.
-3. Chọn **Load unpacked** → trỏ tới thư mục `e:\USTODATE\extension`.
-4. Mở popup của Extension, đảm bảo mã ghép nối khớp với `ustodate-local-47821` trong tab **⚙️ Sổ Cài Đặt & Bộ Lọc**.
-
-### Cấu hình Gemini Free Key & FIT Moodle Token
-- **Gemini Key (0đ):** Tạo key miễn phí tại [Google AI Studio](https://aistudio.google.com/) rồi dán vào mục **AI Tóm tắt 0đ** trong tab **Sổ Cài Đặt**.
-- **FIT Moodle Token:** Đăng nhập `https://courses.fit.hcmus.edu.vn/user/managetoken.php`, lấy Security Key của **Moodle mobile web service** và dán vào mục **FIT@HCMUS Moodle Security Key** (mọi mật khẩu/token được mã hóa cục bộ bằng Windows DPAPI).
+1. **Nhắc kịp lúc, không bỏ lỡ việc quan trọng:**
+   - Tự giữ lại các thông báo về **điểm rèn luyện (ĐRL), chuyên đề, đóng học phí, đăng ký học phần, lịch thi, bài tập** và **thư từ thầy cô**.
+   - Với các bài đăng trong **Group Facebook trường**, ứng dụng phân biệt đâu là bài thông báo thật (dù cán bộ trường hay anh chị Đoàn - Hội dùng tài khoản cá nhân để đăng) và tự động bỏ qua các bài hỏi đáp hoặc tìm đồ linh tinh của sinh viên để bảng tin luôn sạch.
+2. **Xem lịch trực quan theo ngày và cơ sở học:**
+   - Tự tách rõ hoạt động nào diễn ra ở **CS1 (227 Nguyễn Văn Cừ)** và **CS2 (Linh Trung)** hay **Học trực tuyến**.
+   - Nếu cùng một ngày bạn vừa có tiết ở CS2 vừa có chuyên đề hoặc lịch thi ở CS1, lịch sẽ báo màu đỏ ở góc ô ngày để bạn kịp sắp xếp thời gian di chuyển.
+   - Khi có sự kiện yêu cầu điền form trước ngày diễn ra, cả **ngày hết hạn điền form** lẫn **ngày diễn ra** đều được đánh dấu riêng trên lịch.
+3. **Tự cập nhật đổi phòng hoặc báo nghỉ đột xuất:**
+   - Khi nhận được email thầy cô báo đổi phòng, nghỉ học hoặc chuyển sang học Online, buổi học hôm đó trên lịch sẽ tự cập nhật lại phòng mới (hoặc gạch ngang nếu được nghỉ). Bạn cũng có thể tự bấm **Đổi phòng** hay **Báo nghỉ** ngay trên thẻ môn học.
+4. **Đọc hộ email dài và file đính kèm:**
+   - Tóm tắt ngắn gọn nội dung chính trong file PDF, Word, Excel đính kèm và lôi sẵn đường link form đăng ký (`forms.gle`, `hcmus.drl.vn`, cổng Portal) ra nút bấm bên ngoài.
+   - Bạn có thể kéo thả bất kỳ file PDF/Word/Excel thông báo nào trực tiếp vào cửa sổ ứng dụng để xem tóm tắt nhanh và tự ghim lên lịch.
+5. **Tìm kiếm tiếng Việt không dấu cực nhanh (`Ctrl + Shift + U`):**
+   - Nhấn tổ hợp phím `Ctrl + Shift + U` ở bất kỳ đâu trên máy tính, gõ ngắn gọn như `drl`, `chuyen de cs2`, `hoc phi`, `doi phong` hay tên thầy cô là tìm ra ngay cả tin cũ lẫn mới.
 
 ---
 
-## 🧪 Kiểm thử & Xác minh
+## Cách mở ứng dụng lần đầu
 
-```powershell
-npm run typecheck          # Kiểm tra TypeScript cho cả App & Extension
-npm test                   # Chạy toàn bộ unit & integration test (Vitest)
-npm run smoke:hidden       # Kiểm tra Zero-Window Daemon (--hidden --smoke-test)
-```
+Nếu bạn chưa quen dùng dòng lệnh, chỉ cần làm đúng 3 bước sau (chỉ làm 1 lần đầu tiên):
+
+1. Cài đặt **Node.js** (bản LTS mới nhất từ trang chủ `nodejs.org`, cứ bấm Next tới khi xong).
+2. Mở cửa sổ **PowerShell** tại thư mục `USTODATE` và chạy lần lượt:
+   ```powershell
+   npm install
+   cd vendor/fit-hcmus-mcp; npm install; npm run build; cd ../..
+   ```
+3. Mở ứng dụng lên bằng lệnh:
+   ```powershell
+   npm run dev
+   ```
+   *(Hoặc chạy chế độ mở ẩn ở khay hệ thống: `.\node_modules\.bin\electron.cmd . --hidden`)*
+
+Lần đầu mở app, bạn sẽ thấy sẵn một vài **dữ liệu ví dụ** để dễ hình dung cách lịch và thông báo hoạt động. Khi đã kết nối tài khoản thật của mình, bạn chỉ cần bấm **Tắt dữ liệu ví dụ** ở thanh trên cùng hoặc trong mục **Cài đặt**.
+
+---
+
+## Cách kết nối các kênh thông tin của trường
+
+Mở tab **Cài đặt** trong ứng dụng, mọi bước đều có sẵn nút bấm đi kèm:
+
+1. **Mail Outlook trường (`@student.hcmus.edu.vn`):**
+   - Bấm **Đăng nhập Outlook**, một cửa sổ đăng nhập Microsoft quen thuộc sẽ mở ra (hỗ trợ xác nhận 2 bước qua điện thoại như bình thường). Đăng nhập xong và để cửa sổ hiện hộp thư đến vài giây để ứng dụng đọc thư mới.
+2. **Portal Sinh viên (Lịch học, Lịch thi, Học phí, Điểm số & GPA):**
+   - Bấm **Đăng nhập Portal**, sau khi đăng nhập bạn mở qua các trang *Thời khóa biểu*, *Lịch thi* và *Kết quả học tập* để ứng dụng tự ghi nhận lịch và tự tính GPA hệ 4 lẫn hệ 10.
+3. **Moodle Khoa CNTT (`courses.fit.hcmus.edu.vn`):**
+   - Bấm **Mở trang lấy mã** trong Cài đặt để truy cập trang *Khóa bảo mật* trên Moodle.
+   - Ở dòng *Moodle mobile web service*, bấm *Tái lập* rồi sao chép chuỗi ký tự dán vào ô trong app, bấm **Lưu & Kiểm tra**.
+4. **Group & Fanpage Facebook của trường / khoa:**
+   - Bấm **Mở thư mục tiện ích** trong Cài đặt để Windows mở sẵn thư mục `extension`.
+   - Mở trình duyệt Chrome hoặc Edge, gõ `chrome://extensions` lên thanh địa chỉ, bật công tắc **Developer mode** (góc trên bên phải), bấm **Load unpacked** rồi chọn đúng thư mục `extension` đó.
+   - Bấm vào biểu tượng USTODATE trên thanh công cụ trình duyệt, điền mã ghép nối giống với mã hiển thị trong Cài đặt của app (mặc định là `ustodate-local-47821`). Từ đó khi bạn lướt các Group trường đã theo dõi, bài thông báo mới sẽ tự gửi về lịch mà không lo ảnh hưởng tài khoản Facebook.
+5. **Tóm tắt tài liệu thông minh bằng Gemini (không bắt buộc, miễn phí):**
+   - Ứng dụng vốn đã tự lọc và tóm tắt được ngay trên máy bạn kể cả khi không có mạng. Nếu muốn AI đọc và tóm tắt mượt hơn với các văn bản dài, bạn bấm **Tạo khóa miễn phí** để lấy 1 mã từ Google AI Studio rồi dán vào Cài đặt.
+
+---
+
+## Quyền riêng tư và an toàn tài khoản
+
+- **Mọi dữ liệu nằm hoàn toàn trên máy bạn:** Email, lịch học, bảng điểm, mật khẩu và mã khóa được lưu trong cơ sở dữ liệu cục bộ và mã hóa bằng cơ chế bảo vệ sẵn có của Windows. Ứng dụng không gửi dữ liệu của bạn lên bất kỳ máy chủ trung gian nào.
+- **An toàn cho tài khoản Facebook:** Tiện ích trình duyệt chỉ đọc các bài hiển thị khi chính bạn đang mở Group trên trình duyệt thật, tuyệt đối không tự động đăng nhập ngầm hay gửi yêu cầu dò quét liên tục.
+
+---
+
+## Một vài mẹo nhỏ khi dùng hằng ngày
+
+- **Đóng cửa sổ cho nhẹ máy:** Khi bấm dấu `×` đóng cửa sổ, giao diện sẽ tắt hẳn để trả lại RAM cho Windows, phần chạy ngầm vẫn ở khay hệ thống để canh deadline và gửi thông báo cho bạn. Muốn mở lại chỉ cần bấm vào biểu tượng nhỏ ở góc dưới màn hình hoặc nhấn `Ctrl + Shift + U`.
+- **Chuyển giao diện Sáng / Đêm:** Bấm nút **Nắng sớm / Đèn đêm** ở góc trên bên phải nếu bạn học khuya muốn dịu mắt hơn.
+- **Đánh dấu nhanh khi thầy cô báo đột xuất trên lớp:** Ngay trên thẻ môn học của ngày hôm đó, bạn có thể bấm **Đổi phòng**, **Báo nghỉ** hoặc **Học Online** để cập nhật lịch tức thì.
+
+---
+
+## Góc kỹ thuật (dành cho bạn muốn đọc hoặc mở rộng mã nguồn)
+
+- **Công nghệ chính:** Electron, React, TypeScript, Tailwind CSS, SQLite tích hợp sẵn (`node:sqlite` + FTS5 tiếng Việt không dấu), `unpdf` / `mammoth` / `xlsx` (đọc PDF/DOCX/Excel thuần JavaScript, không cần cài bộ biên dịch C++), và `vendor/fit-hcmus-mcp` (kết nối qua `@modelcontextprotocol/sdk`).
+- **Kiến trúc & Design Patterns trong `src/main/`:**
+  - *Adapter (`connectors/`)*: Chuẩn hóa 5 nguồn dữ liệu về `RawAcademicItem`.
+  - *Chain of Responsibility (`pipeline/IngestionPipeline.ts`)*: Khử trùng → Đọc file đính kèm → Phân loại & lọc bỏ hỏi đáp FB (`FbPostClassifier.ts`) → Tách cơ sở/hạn nộp/đổi phòng (`CampusExtractor.ts`, `ScheduleOverrideExtractor.ts`) → Lưu SQLite & phát sự kiện.
+  - *Strategy + Fallback (`pipeline/SummarizerStrategies.ts`, `AttachmentParsers.ts`)*: Tóm tắt Gemini Flash tự rơi về bộ lọc cục bộ khi offline.
+  - *Repository + Specification (`storage/AcademicRepository.ts`, `storage/FilterSpecification.ts`)*: Truy vấn SQLite FTS5 và bộ luật lọc JSON `And/Or/Not`.
+  - *Observer (`events/DomainEventBus.ts`)* & *Lazy Disposable Lifecycle (`lifecycle/WindowLifecycleManager.ts`)*.
+- **Lệnh kiểm thử:**
+  ```powershell
+  npm run typecheck
+  npm test
+  npm run build
+  npm run smoke:hidden
+  ```

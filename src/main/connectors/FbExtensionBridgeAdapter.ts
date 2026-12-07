@@ -16,6 +16,9 @@ const FbPostPayloadSchema = z.object({
   externalId: z.string().min(1),
   groupName: z.string().min(1),
   author: z.string().optional(),
+  authorRole: z.enum(['ADMIN', 'MODERATOR', 'MEMBER', 'ANONYMOUS']).optional(),
+  isPinnedOrFeatured: z.boolean().optional(),
+  isManualPin: z.boolean().optional(),
   title: z.string().optional(),
   content: z.string().min(1),
   postUrl: z.string().optional(),
@@ -134,7 +137,12 @@ export class FbExtensionBridgeAdapter {
             lecturerName: payload.author,
             publishedAt: payload.publishedAt ?? new Date().toISOString(),
             sourceUrl: payload.postUrl,
-            tags: ['FB Group', payload.groupName],
+            tags: ['Group FB', payload.groupName],
+            fbMeta: {
+              authorRole: payload.authorRole,
+              isPinnedOrFeatured: payload.isPinnedOrFeatured,
+              isManualPin: payload.isManualPin,
+            },
           });
 
           if (!ctx.shouldStop) {

@@ -109,6 +109,13 @@ export class SummarizeClassifyHandler extends BasePipelineHandler {
     });
     ctx.summarization = result;
 
+    // Hard-drop Student Q&A or Spam before FilterSpecification can match keywords
+    if (result.isRejectedQaOrSpam) {
+      ctx.shouldStop = true;
+      ctx.stopReason = 'FILTERED_OUT';
+      return ctx;
+    }
+
     // Evaluate user-configured Specification rule from Settings
     const candidate: UnifiedAcademicItem = {
       id: 'preview',

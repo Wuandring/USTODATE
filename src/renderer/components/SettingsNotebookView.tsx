@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { DEFAULT_TRUSTED_FB_AUTHORS } from '../../shared/hcmus-constants';
 import type { SecretUpdatePayload } from '../../shared/preload-api';
 import type {
   AppSettings,
@@ -24,7 +25,7 @@ const FILTER_CATEGORIES: Array<[ItemCategory, string]> = [
   ['CHUYEN_DE', 'Chuyên đề'],
   ['HOC_PHI', 'Học phí & ĐKHP'],
   ['GIANG_VIEN', 'Giảng viên'],
-  ['DEADLINE', 'Deadline'],
+  ['DEADLINE', 'Hạn nộp'],
   ['LICH_THI', 'Lịch thi'],
   ['HOC_VU', 'Học vụ'],
 ];
@@ -52,6 +53,9 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   );
   const [fbGroupsText, setFbGroupsText] = useState(
     settings.pinnedFbGroups.join('\n'),
+  );
+  const [trustedAuthorsText, setTrustedAuthorsText] = useState(
+    (settings.trustedFbAuthors ?? DEFAULT_TRUSTED_FB_AUTHORS).join('\n'),
   );
   const [filterKeywords, setFilterKeywords] = useState(
     'điểm rèn luyện, chuyên đề, đổi phòng, học phí, đăng ký học phần',
@@ -90,6 +94,10 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       .split('\n')
       .map((s) => s.trim())
       .filter(Boolean);
+    const trustedFbAuthors = trustedAuthorsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
     const keywords = filterKeywords
       .split(',')
       .map((s) => s.trim())
@@ -110,6 +118,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       moodleUsername: moodleUsername.trim() || undefined,
       lecturerEmails,
       pinnedFbGroups,
+      trustedFbAuthors,
       customFilterRule: {
         type: 'OR',
         children: [
@@ -120,7 +129,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
         ],
       },
     });
-    flashNotice('Đã lưu toàn bộ cấu hình và mã hóa an toàn các khóa.');
+    flashNotice('Đã lưu cài đặt.');
   };
 
   const handleSaveAndTestMoodle = async () => {
@@ -128,9 +137,11 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       await onSaveSecrets({ moodleToken: moodleToken.trim() });
       setMoodleToken('');
     }
-    setMoodleTestMsg('Đang kiểm tra kết nối tới FIT@HCMUS Moodle...');
+    setMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Khoa...');
     const res = await onTestFitMoodle();
-    setMoodleTestMsg(res.ok ? `Thành công: ${res.message}` : `Chưa nối được: ${res.message}`);
+    setMoodleTestMsg(
+      res.ok ? `Kết nối thành công: ${res.message}` : `Chưa nối được: ${res.message}`,
+    );
   };
 
   return (
@@ -145,13 +156,13 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Column 1: Step-by-step Guide to Connect 5 Real Channels */}
+        {/* Column 1: Friendly Guide to Connect Real School Channels */}
         <section className="px-panel p-4 md:p-5 lg:col-span-7 flex flex-col gap-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line-subtle)]">
             <div>
-              <h1 className="text-[18px] font-bold">Hướng dẫn kết nối 5 kênh thật</h1>
-              <p className="text-[12.5px] text-[var(--ink-muted)] mt-0.5">
-                Làm theo từng bước dưới đây để app tự lấy dữ liệu thật (không cần phải rành kỹ thuật)
+              <h1 className="text-[18px] font-bold">Kết nối các kênh thông tin của trường</h1>
+              <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
+                Chỉ cần thiết lập một lần, từ sau ứng dụng sẽ tự động cập nhật bài và hạn nộp mới
               </p>
             </div>
             <button
@@ -159,15 +170,15 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               onClick={() => void onSyncAll()}
               className="px-btn px-btn-primary text-[12.5px]"
             >
-              Đồng bộ tất cả ngay
+              Cập nhật ngay
             </button>
           </div>
 
-          {/* Step 1: FIT Moodle (via fit-hcmus-mcp) */}
+          {/* Step 1: FIT Moodle */}
           <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
-                1. FIT@HCMUS Moodle (Bài tập, Deadline môn CNTT)
+                1. Moodle Khoa CNTT (bài tập, đồ án, deadline)
               </h2>
               <span
                 className="font-mono-px text-[11.5px] font-semibold px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)]"
@@ -178,15 +189,15 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                       : 'var(--paper-cream)',
                 }}
               >
-                {settings.hasMoodleToken ? 'Đã có Token' : 'Chưa nối'}
+                {settings.hasMoodleToken ? 'Đã kết nối' : 'Chưa nối'}
               </span>
             </div>
             <ol className="text-[13px] text-[var(--ink-muted)] list-decimal pl-5 space-y-0.5">
               <li>
-                Bấm nút bên dưới để mở trang <strong className="text-[var(--ink-outline)]">Khóa bảo mật</strong> trên FIT Moodle (đăng nhập bằng email trường).
+                Bấm <strong className="text-[var(--ink-outline)]">Mở trang lấy mã</strong> rồi đăng nhập bằng email trường.
               </li>
               <li>
-                Ở dòng <strong className="text-[var(--ink-outline)]">Moodle mobile web service</strong>, bấm <em>Tái lập (Reset)</em> rồi copy chuỗi khóa 32 ký tự dán vào ô dưới đây.
+                Tìm dòng <strong className="text-[var(--ink-outline)]">Moodle mobile web service</strong>, bấm <em>Tái lập</em> để hiện mã khóa rồi dán vào ô bên dưới.
               </li>
             </ol>
             <div className="flex flex-wrap gap-2 items-center pt-1">
@@ -196,8 +207,8 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onChange={(e) => setMoodleToken(e.target.value)}
                 placeholder={
                   settings.hasMoodleToken
-                    ? '•••••••••••• (đã lưu — dán mới nếu muốn đổi)'
-                    : 'Dán Security Key 32 ký tự vào đây...'
+                    ? '•••••••••••• (đã lưu — dán mã mới nếu cần đổi)'
+                    : 'Dán mã Moodle vào đây...'
                 }
                 className="px-input flex-1 min-w-[210px]"
               />
@@ -208,7 +219,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 }
                 className="px-btn text-[12.5px]"
               >
-                Mở trang lấy khóa
+                Mở trang lấy mã
               </button>
               <button
                 type="button"
@@ -225,18 +236,18 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             )}
           </div>
 
-          {/* Step 2 & 3: Outlook + Portal (2FA Interactive Login) */}
+          {/* Step 2 & 3: Outlook + Portal */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col justify-between gap-2">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[14.5px] font-bold">2. Outlook Sinh viên</h2>
+                  <h2 className="text-[14.5px] font-bold">2. Mail Outlook trường</h2>
                   <span className="font-mono-px text-[11px] text-[var(--ink-muted)]">
                     {getStatusFor('OUTLOOK')?.connected ? 'Đã nối' : 'Chưa nối'}
                   </span>
                 </div>
                 <p className="text-[13px] text-[var(--ink-muted)] mt-1">
-                  Bấm nút dưới để mở cửa sổ đăng nhập <code className="font-mono-px">@student.hcmus.edu.vn</code> (hỗ trợ xác thực 2FA). Sau khi vào hộp thư đến, app tự đọc mail &amp; tệp đính kèm.
+                  Đăng nhập tài khoản <code className="font-mono-px">@student.hcmus.edu.vn</code> (hỗ trợ xác nhận 2 bước). Khi vào hộp thư, ứng dụng tự lọc thư từ thầy cô và phòng ban.
                 </p>
               </div>
               <button
@@ -244,20 +255,20 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onClick={() => void onOpenAuth('OUTLOOK')}
                 className="px-btn px-btn-primary text-[12.5px] self-start"
               >
-                Đăng nhập Outlook (2FA)
+                Đăng nhập Outlook
               </button>
             </div>
 
             <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col justify-between gap-2">
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="text-[14.5px] font-bold">3. Portal HCMUS</h2>
+                  <h2 className="text-[14.5px] font-bold">3. Portal Sinh viên</h2>
                   <span className="font-mono-px text-[11px] text-[var(--ink-muted)]">
                     {getStatusFor('HCMUS_PORTAL')?.connected ? 'Đã nối' : 'Chưa nối'}
                   </span>
                 </div>
                 <p className="text-[13px] text-[var(--ink-muted)] mt-1">
-                  Đăng nhập Portal, mở lần lượt trang <strong>Thời khóa biểu</strong>, <strong>Lịch thi</strong> và <strong>Kết quả học tập</strong> — app tự kéo TKB, Lịch thi, Học phí &amp; GPA.
+                  Đăng nhập Portal rồi mở lần lượt mục <strong>Thời khóa biểu</strong>, <strong>Lịch thi</strong> và <strong>Bảng điểm</strong> để đưa lịch học, học phí và GPA về app.
                 </p>
               </div>
               <button
@@ -265,31 +276,34 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onClick={() => void onOpenAuth('PORTAL')}
                 className="px-btn px-btn-primary text-[12.5px] self-start"
               >
-                Đăng nhập Portal HCMUS
+                Đăng nhập Portal
               </button>
             </div>
           </div>
 
-          {/* Step 4: Facebook Groups Extension */}
+          {/* Step 4: Facebook Groups */}
           <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
-                4. Group &amp; Fanpage Facebook trường (qua Extension Chrome/Edge)
+                4. Group Facebook trường (tự lọc bỏ bài hỏi đáp)
               </h2>
               <span className="font-mono-px text-[11.5px] text-[var(--ink-muted)]">
-                Cổng 127.0.0.1:{syncStatus?.extensionPort ?? 47821}
+                {getStatusFor('FB_GROUP')?.connected ? 'Đang hoạt động' : 'Chờ tiện ích'}
               </span>
             </div>
             <ol className="text-[13px] text-[var(--ink-muted)] list-decimal pl-5 space-y-0.5">
               <li>
-                Mở Chrome/Edge gõ <code className="font-mono-px">chrome://extensions</code> → bật <strong className="text-[var(--ink-outline)]">Developer mode</strong> → bấm <strong>Load unpacked</strong> và chọn thư mục <code className="font-mono-px">extension/</code>.
+                Trên Chrome hoặc Edge, gõ <code className="font-mono-px">chrome://extensions</code> trên thanh địa chỉ, bật mục <strong className="text-[var(--ink-outline)]">Chế độ dành cho nhà phát triển (Developer mode)</strong> ở góc phải.
               </li>
               <li>
-                Mở popup Extension trên trình duyệt, dán mã ghép nối{' '}
+                Bấm <strong className="text-[var(--ink-outline)]">Load unpacked (Tải tiện ích đã giải nén)</strong> và chọn thư mục <code className="font-mono-px">extension</code> vừa mở ra.
+              </li>
+              <li>
+                Bấm vào biểu tượng tiện ích, nhập mã ghép nối{' '}
                 <strong className="font-mono-px text-[var(--ink-outline)]">
                   {settings.extensionPairToken}
                 </strong>{' '}
-                và lướt Group trường — bài mới sẽ tự đổ về app.
+                — hệ thống sẽ tự nhận biết bài thông báo chính thức (kể cả từ nick cá nhân) và bỏ qua bài hỏi đáp.
               </li>
             </ol>
             <div className="flex flex-wrap gap-2 pt-1">
@@ -298,33 +312,33 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onClick={() => void onRevealExtensionFolder()}
                 className="px-btn text-[12.5px]"
               >
-                Mở thư mục extension/
+                Mở thư mục tiện ích
               </button>
               <button
                 type="button"
                 onClick={() => {
                   void navigator.clipboard?.writeText(settings.extensionPairToken);
-                  flashNotice('Đã sao chép mã ghép nối Extension.');
+                  flashNotice('Đã chép mã ghép nối.');
                 }}
                 className="px-btn text-[12.5px]"
               >
-                Sao chép mã ghép nối
+                Chép mã ghép nối
               </button>
             </div>
           </div>
 
-          {/* Step 5: Public Web + Gemini Free AI */}
+          {/* Step 5: Public Web + Optional Gemini */}
           <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
-                5. Web CTSV/FIT (tự động) &amp; AI Gemini Tóm tắt File (0đ)
+                5. Trang tin trường &amp; Tóm tắt tài liệu nâng cao (miễn phí)
               </h2>
               <span className="font-mono-px text-[11.5px] text-[var(--ink-muted)]">
-                {settings.hasGeminiApiKey ? 'Đã có Gemini Key' : 'Đang dùng bộ lọc cục bộ'}
+                {settings.hasGeminiApiKey ? 'Đã bật tóm tắt Gemini' : 'Đang tóm tắt cục bộ'}
               </span>
             </div>
             <p className="text-[13px] text-[var(--ink-muted)]">
-              Trang <code className="font-mono-px">ctsv.hcmus.edu.vn</code> và <code className="font-mono-px">fit.hcmus.edu.vn</code> được quét tự động không cần đăng nhập. Để AI tóm tắt thông minh PDF/Word/Email, lấy key miễn phí tại Google AI Studio rồi dán bên dưới:
+              Tin từ trang CTSV và Khoa CNTT được lấy tự động không cần tài khoản. Nếu muốn tóm tắt mail dài hoặc file PDF/Word mượt hơn, bạn có thể tạo khóa miễn phí tại Google AI Studio rồi dán vào đây:
             </p>
             <div className="flex flex-wrap gap-2 items-center">
               <input
@@ -333,8 +347,8 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onChange={(e) => setGeminiKey(e.target.value)}
                 placeholder={
                   settings.hasGeminiApiKey
-                    ? '•••••••••••• (đã lưu — dán mới nếu muốn đổi)'
-                    : 'Dán Gemini API Key (AIza...) vào đây'
+                    ? '•••••••••••• (đã lưu — dán mới nếu cần đổi)'
+                    : 'Dán khóa Google AI Studio (không bắt buộc)'
                 }
                 className="px-input flex-1 min-w-[210px]"
               />
@@ -343,17 +357,17 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 onClick={() => onOpenUrl('https://aistudio.google.com/apikey')}
                 className="px-btn text-[12.5px]"
               >
-                Lấy Key 0đ
+                Tạo khóa miễn phí
               </button>
             </div>
           </div>
         </section>
 
-        {/* Column 2: Filter Rules, Campus & Startup System */}
+        {/* Column 2: Filters & Preferences */}
         <section className="px-panel p-4 md:p-5 lg:col-span-5 flex flex-col justify-between gap-3.5">
           <div className="flex flex-col gap-3.5">
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--line-subtle)]">
-              <h2 className="text-[18px] font-bold">Bộ lọc &amp; Hệ thống</h2>
+              <h2 className="text-[18px] font-bold">Bộ lọc &amp; Thói quen dùng</h2>
 
               <select
                 aria-label="Cơ sở học ưu tiên"
@@ -371,7 +385,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
             <div className="flex flex-col gap-1.5">
               <span className="text-[12.5px] font-semibold">
-                Nhóm thông báo ưu tiên giữ lại
+                Các nhóm tin muốn giữ lại
               </span>
               <div className="flex flex-wrap gap-1.5">
                 {FILTER_CATEGORIES.map(([cat, label]) => {
@@ -400,7 +414,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
             <div className="flex flex-col gap-1">
               <label className="text-[12.5px] font-semibold">
-                Email / miền Giảng viên ưu tiên (mỗi dòng 1 mục)
+                Email thầy cô hoặc phòng ban muốn ưu tiên
               </label>
               <textarea
                 rows={3}
@@ -410,16 +424,29 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               />
             </div>
 
-            <div className="flex flex-col gap-1">
-              <label className="text-[12.5px] font-semibold">
-                Group / Page Facebook theo dõi (mỗi dòng 1 tên)
-              </label>
-              <textarea
-                rows={3}
-                value={fbGroupsText}
-                onChange={(e) => setFbGroupsText(e.target.value)}
-                className="px-input text-[13px]"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="flex flex-col gap-1">
+                <label className="text-[12.5px] font-semibold">
+                  Tên các Group FB theo dõi
+                </label>
+                <textarea
+                  rows={3}
+                  value={fbGroupsText}
+                  onChange={(e) => setFbGroupsText(e.target.value)}
+                  className="px-input text-[13px]"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[12.5px] font-semibold">
+                  Tên người hay đăng thông báo ở Group
+                </label>
+                <textarea
+                  rows={3}
+                  value={trustedAuthorsText}
+                  onChange={(e) => setTrustedAuthorsText(e.target.value)}
+                  className="px-input text-[13px]"
+                />
+              </div>
             </div>
 
             <div className="flex flex-col gap-1">
@@ -435,7 +462,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </div>
 
             <div className="flex flex-col gap-1">
-              <label className="text-[12.5px] font-semibold">MSSV Moodle (tùy chọn)</label>
+              <label className="text-[12.5px] font-semibold">MSSV (tùy chọn)</label>
               <input
                 type="text"
                 value={moodleUsername}
@@ -447,7 +474,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
             <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2 text-[13.5px]">
               <label className="flex items-center justify-between cursor-pointer">
-                <span>Khởi động ngầm cùng Windows (--hidden)</span>
+                <span>Tự mở chạy nền khi bật máy Windows</span>
                 <input
                   type="checkbox"
                   checked={settings.openAtStartup}
@@ -458,7 +485,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               </label>
               <label className="flex items-center justify-between cursor-pointer">
                 <span>
-                  Giờ im lặng ban đêm ({settings.quietHoursStart}–{settings.quietHoursEnd})
+                  Không làm phiền ban đêm ({settings.quietHoursStart}–{settings.quietHoursEnd})
                 </span>
                 <input
                   type="checkbox"
@@ -469,7 +496,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 />
               </label>
               <label className="flex items-center justify-between cursor-pointer">
-                <span>Hiển thị dữ liệu mẫu KHTN (tắt khi chỉ xem kênh thật)</span>
+                <span>Hiển thị dữ liệu ví dụ để xem thử</span>
                 <input
                   type="checkbox"
                   checked={settings.useDemoData}

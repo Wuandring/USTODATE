@@ -1,6 +1,9 @@
 import { app, dialog, globalShortcut, ipcMain, shell } from 'electron';
 import { join, resolve } from 'node:path';
-import { EXTENSION_BRIDGE_PORT } from '../shared/hcmus-constants';
+import {
+  DEFAULT_TRUSTED_FB_AUTHORS,
+  EXTENSION_BRIDGE_PORT,
+} from '../shared/hcmus-constants';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
 import type { SecretUpdatePayload } from '../shared/preload-api';
 import type {
@@ -65,9 +68,16 @@ function buildAppServices(dbPath: string, vaultPath: string) {
       hasGeneralMoodleToken: vault.hasSecret('generalMoodleToken'),
     });
 
+  const getTrustedAuthors = () =>
+    getCurrentSettings().trustedFbAuthors ?? DEFAULT_TRUSTED_FB_AUTHORS;
+
   const summarizer = new FallbackSummarizerStrategy(
-    new GeminiFlashStrategy(() => vault.getSecret('geminiApiKey')),
-    new LocalHeuristicStrategy(),
+    new GeminiFlashStrategy(
+      () => vault.getSecret('geminiApiKey'),
+      fetch,
+      getTrustedAuthors,
+    ),
+    new LocalHeuristicStrategy(getTrustedAuthors),
     () => getCurrentSettings().geminiEnabled && vault.hasSecret('geminiApiKey'),
   );
 

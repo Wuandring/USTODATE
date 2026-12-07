@@ -1,9 +1,11 @@
 import {
   DEFAULT_OFFICIAL_SENDERS,
   DEFAULT_PINNED_FB_GROUPS,
+  DEFAULT_TRUSTED_FB_AUTHORS,
   EXTENSION_BRIDGE_PORT,
   SMART_SEARCH_SYNONYMS,
 } from '../../shared/hcmus-constants';
+import { toVietnamDateKey } from '../../shared/date-utils';
 import type { UstodateBridgeApi } from '../../shared/preload-api';
 import type {
   AppSettings,
@@ -73,6 +75,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     useDemoData: true,
     lecturerEmails: [...DEFAULT_OFFICIAL_SENDERS],
     pinnedFbGroups: [...DEFAULT_PINNED_FB_GROUPS],
+    trustedFbAuthors: [...DEFAULT_TRUSTED_FB_AUTHORS],
     extensionPairToken: `ustodate-local-${EXTENSION_BRIDGE_PORT}`,
     customFilterRule: {
       type: 'OR',
@@ -404,8 +407,8 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
         const dayEntries: CalendarItemEntry[] = [];
         for (const it of activeItems) {
-          const dlKey = it.deadlineAt?.slice(0, 10);
-          const evKey = it.eventStartAt?.slice(0, 10);
+          const dlKey = it.deadlineAt ? toVietnamDateKey(it.deadlineAt) : undefined;
+          const evKey = it.eventStartAt ? toVietnamDateKey(it.eventStartAt) : undefined;
           if (dlKey && evKey && dlKey !== evKey) {
             if (dlKey === date) dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
             if (evKey === date) dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
@@ -413,7 +416,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
             dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
           } else if (dlKey === date) {
             dayEntries.push({ item: it, milestoneType: 'DEADLINE_MILESTONE' });
-          } else if (!evKey && !dlKey && it.publishedAt.slice(0, 10) === date) {
+          } else if (!evKey && !dlKey && toVietnamDateKey(it.publishedAt) === date) {
             dayEntries.push({ item: it, milestoneType: 'EVENT_OCCURRENCE' });
           }
         }

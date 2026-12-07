@@ -1,3 +1,4 @@
+import { isValidCalendarDate } from '../../shared/date-utils';
 import { CAMPUS_KEYWORDS } from '../../shared/hcmus-constants';
 import type { CampusCode } from '../../shared/types';
 import { stripVietnameseAccents } from '../storage/VietnameseSearchNormalizer';
@@ -93,8 +94,14 @@ export function extractVietnameseDateIso(
   text: string,
   referenceDate = new Date(),
 ): string | undefined {
+  // Strip score/ratio patterns (e.g. "8/10 điểm", "24/7", "2/4 tín chỉ") before matching dates
+  const sanitized = text
+    .replace(/\b\d{1,2}\s*\/\s*10\s*(?:điểm|đ|diem)?\b/gi, ' ')
+    .replace(/\b24\s*\/\s*7\b/g, ' ')
+    .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\s*(?:tín\s*chỉ|tc|buổi|tiết|slot|bạn|người)\b/gi, ' ');
+
   // Match dd/mm/yyyy or dd-mm-yyyy with optional time HH:mm or HHhMM
-  const fullMatch = text.match(
+  const fullMatch = sanitized.match(
     /(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})(?:\s*(?:lúc|từ|,|-)?\s*(\d{1,2})[:h](\d{2}))?/i,
   );
   if (fullMatch) {
@@ -103,21 +110,36 @@ export function extractVietnameseDateIso(
     const year = Number(fullMatch[3]);
     const hour = fullMatch[4] ? Number(fullMatch[4]) : 8;
     const min = fullMatch[5] ? Number(fullMatch[5]) : 0;
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+    if (isValidCalendarDate(year, month, day) && hour >= 0 && hour <= 23 && min >= 0 && min <= 59) {
       return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
     }
   }
 
-  // Match dd/mm without year
-  const shortMatch = text.match(
-    /(?:ngày|hạn|hạn chót|tới|đến|vào)?\s*(\d{1,2})\/(\d{1,2})(?!\d)/i,
+  // Match dd/mm without year — require explicit date cue to avoid false positives
+  const shortMatch = sanitized.match(
+    /(?:ngày|hạn(?:\s*chót|\s*đăng\s*ký|\s*nộp)?|trước|đến|tới|vào|lúc|từ|mở|đóng|thứ\s*[2-7]|cn)\s*[:\-]?\s*(\d{1,2})\/(\d{1,2})(?!\d)(?:\s*(?:lúc|,|-)?\s*(\d{1,2})[:h](\d{2}))?/i,
   );
   if (shortMatch) {
     const day = Number(shortMatch[1]);
     const month = Number(shortMatch[2]);
-    const year = referenceDate.getFullYear();
-    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
-      return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T08:30:00+07:00`;
+    let year = referenceDate.getFullYear();
+    const hour = shortMatch[3] ? Number(shortMatch[3]) : 8;
+    const min = shortMatch[4] ? Number(shortMatch[4]) : 30;
+
+    // Cross-year rollover: e.g. "05/01" parsed in December -> next year
+    if (isValidCalendarDate(year, month, day)) {
+      const candidateMs = Date.UTC(year, month - 1, day);
+      const refMs = Date.UTC(
+        referenceDate.getFullYear(),
+        referenceDate.getMonth(),
+        referenceDate.getDate(),
+      );
+      if (refMs - candidateMs > 120 * 86_400_000) {
+        year += 1;
+      }
+      if (isValidCalendarDate(year, month, day)) {
+        return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}:00+07:00`;
+      }
     }
   }
 

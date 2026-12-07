@@ -30,10 +30,10 @@ describe('USTODATE Pixel Study Desk UI', () => {
     });
 
     // Open Spotlight Smart Search
-    fireEvent.click(screen.getByText(/Tìm nhanh không dấu/i));
+    fireEvent.click(screen.getByText(/Tìm môn học, thầy cô, đrl/i));
     await waitFor(() => {
       expect(
-        screen.getByPlaceholderText(/Tìm thông minh không dấu/i),
+        screen.getByPlaceholderText(/Tìm không dấu/i),
       ).toBeInTheDocument();
     });
   });

@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
+import { toVietnamDateKey } from '../../shared/date-utils';
+import {
+  CATEGORY_LABELS_VI,
+  SOURCE_LABELS_VI,
+} from '../../shared/hcmus-constants';
 import type { SearchHit } from '../../shared/types';
 import { getBridge } from '../lib/bridge';
 import { PixelSearchIcon } from './PixelSprites';
@@ -58,7 +62,7 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
             onKeyDown={(e) => {
               if (e.key === 'Escape') onClose();
             }}
-            placeholder="Tìm thông minh không dấu: drl, chuyên đề cs2, tên giảng viên..."
+            placeholder="Tìm không dấu: drl, chuyên đề cs2, học phí, tên thầy cô..."
             className="w-full bg-transparent outline-none text-[15px] font-medium"
           />
           <button
@@ -94,18 +98,16 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
             </p>
           ) : (
             hits.map(({ item }) => {
-              const targetDate = (
-                item.deadlineAt ??
-                item.eventStartAt ??
-                item.publishedAt
-              ).slice(0, 10);
+              const targetDate = toVietnamDateKey(
+                item.deadlineAt ?? item.eventStartAt ?? item.publishedAt,
+              );
               return (
                 <article
                   key={item.id}
                   className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-1.5"
                 >
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
-                    {CATEGORY_LABELS_VI[item.category]} · {item.source} · {item.campus}
+                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]} · {item.campus}
                   </p>
                   <h3 className="text-[15px] font-semibold">{item.title}</h3>
                   <p className="text-[14px] font-normal leading-relaxed">

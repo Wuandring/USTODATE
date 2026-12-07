@@ -243,3 +243,50 @@ body {
   background: var(--shadow-desk);
   border-radius: 3px;
 }
+
+/* Subtle Pixel-Indie Micro-Animations */
+@keyframes pxSettleIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pxPulseSoft {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.px-animate-in {
+  animation: pxSettleIn 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.px-sync-pulse {
+  animation: pxPulseSoft 1.2s ease-in-out infinite;
+}
+
+.px-notebook-rule {
+  background-image: radial-gradient(var(--line-subtle) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .px-animate-in,
+  .px-sync-pulse {
+    animation: none !important;
+  }
+  .px-btn,
+  .px-day-cell,
+  .indie-desk-backdrop {
+    transition: none !important;
+  }
+}

@@ -58,6 +58,14 @@ export interface RawAttachment {
   content: Buffer;
 }
 
+export type FbAuthorRole = 'ADMIN' | 'MODERATOR' | 'MEMBER' | 'ANONYMOUS';
+
+export interface FbPostMetadata {
+  authorRole?: FbAuthorRole;
+  isPinnedOrFeatured?: boolean;
+  isManualPin?: boolean;
+}
+
 export interface RawAcademicItem {
   externalId: string;
   source: SourceType;
@@ -75,6 +83,7 @@ export interface RawAcademicItem {
   attachments?: RawAttachment[];
   preDetectedCategory?: ItemCategory;
   tags?: string[];
+  fbMeta?: FbPostMetadata;
   rawMetadata?: Record<string, unknown>;
 }
 
@@ -233,6 +242,7 @@ export interface AppSettings {
   useDemoData: boolean;
   lecturerEmails: string[];
   pinnedFbGroups: string[];
+  trustedFbAuthors?: string[];
   moodleUsername?: string;
   hasMoodlePassword?: boolean;
   hasMoodleToken?: boolean;

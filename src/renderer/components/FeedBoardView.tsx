@@ -1,5 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
+import { toVietnamDateKey } from '../../shared/date-utils';
+import {
+  CATEGORY_LABELS_VI,
+  SOURCE_LABELS_VI,
+} from '../../shared/hcmus-constants';
 import type {
   CampusCode,
   ItemCategory,
@@ -50,7 +54,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
         <div>
           <h1 className="text-[19px] font-bold">Hộp tin đã lọc ({filtered.length})</h1>
           <p className="text-[13px] text-[var(--ink-muted)] mt-0.5">
-            Tổng hợp tự động từ Outlook, FIT Moodle, Web trường và Group Facebook
+            Chỉ giữ lại thông báo học tập, điểm rèn luyện, chuyên đề và học phí từ các kênh trường
           </p>
         </div>
 
@@ -94,11 +98,9 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {filtered.map((item) => {
-            const targetDate = (
-              item.deadlineAt ??
-              item.eventStartAt ??
-              item.publishedAt
-            ).slice(0, 10);
+            const targetDate = toVietnamDateKey(
+              item.deadlineAt ?? item.eventStartAt ?? item.publishedAt,
+            );
             const isExpanded = expandedId === item.id;
             return (
               <article
@@ -113,7 +115,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
               >
                 <div className="flex flex-col gap-1.5">
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
-                    {CATEGORY_LABELS_VI[item.category]} · {item.source} · {item.campus}
+                    {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]} · {item.campus}
                   </p>
 
                   <h2 className="text-[15.5px] font-semibold leading-snug">

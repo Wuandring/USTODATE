@@ -1,4 +1,4 @@
-import type { CampusCode, ItemCategory } from './types';
+import type { CampusCode, ItemCategory, SourceType } from './types';
 
 export const EXTENSION_BRIDGE_HOST = '127.0.0.1';
 export const EXTENSION_BRIDGE_PORT = 47821;
@@ -90,14 +90,30 @@ export const SMART_SEARCH_SYNONYMS: Record<string, string[]> = {
 export const CATEGORY_LABELS_VI: Record<ItemCategory, string> = {
   DRL: 'Điểm rèn luyện',
   CHUYEN_DE: 'Chuyên đề',
-  DEADLINE: 'Deadline',
+  DEADLINE: 'Hạn nộp',
   LICH_THI: 'Lịch thi',
   LICH_HOC: 'Lịch học',
   GIANG_VIEN: 'Giảng viên',
   HOC_VU: 'Học vụ',
   HOC_PHI: 'Học phí & ĐKHP',
-  OTHER: 'Khác',
+  OTHER: 'Tin khác',
 };
+
+export const SOURCE_LABELS_VI: Record<SourceType, string> = {
+  OUTLOOK: 'Mail trường',
+  FIT_MOODLE: 'Moodle Khoa',
+  HCMUS_PORTAL: 'Portal',
+  HCMUS_WEB: 'Web trường',
+  FB_GROUP: 'Group FB',
+  MANUAL: 'Tự thêm',
+};
+
+export const DEFAULT_TRUSTED_FB_AUTHORS = [
+  'Phòng Công tác Sinh viên',
+  'Giáo vụ Khoa',
+  'Đoàn - Hội',
+  'BCH Đoàn',
+];
 
 export const DEFAULT_OFFICIAL_SENDERS = [
   'diemrenluyen@hcmus.edu.vn',

@@ -1,5 +1,9 @@
-import React from 'react';
-import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
+import React, { useState } from 'react';
+import { toVietnamDateKey } from '../../shared/date-utils';
+import {
+  CATEGORY_LABELS_VI,
+  SOURCE_LABELS_VI,
+} from '../../shared/hcmus-constants';
 import type {
   CalendarClassInstance,
   CalendarDayCell,
@@ -7,9 +11,11 @@ import type {
   ScheduleOverrideItem,
   UnifiedAcademicItem,
 } from '../../shared/types';
+import { PixelCoffeeMug, PixelPinFlag } from './PixelSprites';
 
 interface DayCardStackProps {
   dayCell: CalendarDayCell | undefined;
+  upcomingFocusItems?: UnifiedAcademicItem[];
   onOpenUrl: (url: string) => void;
   onMarkRead: (id: string, isRead: boolean) => void;
   onTogglePin: (id: string) => void;
@@ -17,8 +23,10 @@ interface DayCardStackProps {
     cls: CalendarClassInstance,
     date: string,
     type: ScheduleOverrideItem['overrideType'],
+    roomDetails?: { newRoom?: string; newCampus?: CampusCode },
   ) => void;
   onRemoveOverride: (overrideId: string) => void;
+  onJumpToDate?: (dateStr: string) => void;
 }
 
 function formatViDateHeading(dateStr: string): string {
@@ -38,17 +46,35 @@ function formatViDateHeading(dateStr: string): string {
   ).padStart(2, '0')}/${d.getFullYear()}`;
 }
 
-function campusText(campus: CampusCode, locationText?: string): string {
-  const base =
+function formatCleanLocation(campus: CampusCode, locationText?: string): string {
+  const campusShort =
     campus === 'CS1'
-      ? 'CS1 Nguyễn Văn Cừ'
+      ? 'CS1'
       : campus === 'CS2'
-        ? 'CS2 Linh Trung'
+        ? 'CS2'
         : campus === 'ONLINE'
-          ? 'Trực tuyến'
+          ? 'Online'
           : '';
-  if (locationText && base) return `${base} · ${locationText}`;
-  return locationText || base || 'Chưa rõ cơ sở';
+  if (!locationText) {
+    if (campus === 'CS1') return 'CS1 Nguyễn Văn Cừ';
+    if (campus === 'CS2') return 'CS2 Linh Trung';
+    if (campus === 'ONLINE') return 'Trực tuyến';
+    return 'Chưa rõ địa điểm';
+  }
+  const cleanLoc = locationText.trim();
+  const lower = cleanLoc.toLowerCase();
+  if (
+    !campusShort ||
+    lower.includes('cs1') ||
+    lower.includes('cs2') ||
+    lower.includes('nguyễn văn cừ') ||
+    lower.includes('linh trung') ||
+    lower.includes('online') ||
+    lower.includes('trực tuyến')
+  ) {
+    return cleanLoc;
+  }
+  return `${cleanLoc} (${campusShort})`;
 }
 
 function categoryAccentColor(cat: UnifiedAcademicItem['category']): string {
@@ -88,7 +114,7 @@ function formatOverrideLabel(ovr: ScheduleOverrideItem): string {
     case 'ROOM_CHANGE':
       return `ĐỔI PHÒNG → ${ovr.newRoom ?? 'MỚI'}`;
     case 'ONLINE_SWITCH':
-      return 'CHUYỂN ONLINE';
+      return 'HỌC ONLINE';
     case 'MAKEUP_CLASS':
       return 'HỌC BÙ';
   }
@@ -96,12 +122,18 @@ function formatOverrideLabel(ovr: ScheduleOverrideItem): string {
 
 export const DayCardStack: React.FC<DayCardStackProps> = ({
   dayCell,
+  upcomingFocusItems = [],
   onOpenUrl,
   onMarkRead,
   onTogglePin,
   onQuickOverrideClass,
   onRemoveOverride,
+  onJumpToDate,
 }) => {
+  const [editingRoomClassId, setEditingRoomClassId] = useState<string | null>(null);
+  const [roomInput, setRoomInput] = useState('');
+  const [campusInput, setCampusInput] = useState<CampusCode>('CS2');
+
   if (!dayCell) {
     return (
       <section className="px-panel p-5">
@@ -123,8 +155,16 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
   const totalCount =
     dayCell.classes.length + dayCell.exams.length + entries.length;
 
+  const entryItemIds = new Set(entries.map((e) => e.item.id));
+  const nearbyUpcoming = upcomingFocusItems
+    .filter((it) => !entryItemIds.has(it.id))
+    .slice(0, 2);
+
   return (
-    <section className="px-panel p-4 md:p-5 flex flex-col gap-3.5 max-h-[680px] overflow-y-auto">
+    <section
+      key={dayCell.date}
+      className="px-panel px-animate-in p-4 md:p-5 flex flex-col gap-3.5 max-h-[680px] overflow-y-auto"
+    >
       {/* Header */}
       <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[var(--line-subtle)]">
         <h2 className="text-[18px] font-bold">{formatViDateHeading(dayCell.date)}</h2>
@@ -143,18 +183,21 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
             color: 'var(--conflict-fg)',
           }}
         >
-          <p className="font-semibold">Lưu ý chạy cơ sở CS1 ↔ CS2</p>
-          <p className="mt-0.5 text-[13px] opacity-95">{dayCell.conflictDetail}</p>
+          <p className="font-semibold">Hôm nay có lịch ở cả hai cơ sở</p>
+          <p className="mt-0.5 text-[13px] opacity-95">
+            Nhớ trừ hao thời gian di chuyển giữa CS1 (Nguyễn Văn Cừ) và CS2 (Linh Trung) nhé.
+          </p>
         </div>
       )}
 
       {totalCount === 0 && (
-        <div className="py-10 text-center text-[14px] text-[var(--ink-muted)]">
-          <p className="font-semibold text-[var(--ink-outline)]">
-            Ngày này chưa có lịch hoặc thông báo nào
+        <div className="py-8 flex flex-col items-center text-center text-[14px] text-[var(--ink-muted)] px-notebook-rule rounded-[4px]">
+          <PixelCoffeeMug size={30} />
+          <p className="font-semibold text-[var(--ink-outline)] mt-2">
+            Hôm nay trống lịch học và chưa có hạn nộp nào
           </p>
-          <p className="mt-1 text-[13px]">
-            Bạn có thể kéo thả file PDF, Word hoặc Excel vào bàn học để tóm tắt và ghim lên lịch.
+          <p className="mt-1 text-[13px] max-w-xs">
+            Bạn có thể kéo thả file PDF, Word hoặc Excel vào cửa sổ để xem tóm tắt nhanh và ghim lên lịch.
           </p>
         </div>
       )}
@@ -184,10 +227,12 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
         </article>
       ))}
 
-      {/* Classes (with Sudden Override Detection & Quick Action) */}
+      {/* Classes (with Sudden Override Detection & Inline Room Editor) */}
       {dayCell.classes.map((cls) => {
         const isCancelled = cls.override?.overrideType === 'CANCELLED';
         const hasOverride = Boolean(cls.override);
+        const isEditingRoom = editingRoomClassId === cls.id;
+
         return (
           <article
             key={cls.id}
@@ -228,7 +273,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
 
             {cls.override && (
               <p className="text-[13px] text-[var(--ink-outline)]">
-                Thay đổi: {cls.override.note}
+                {cls.override.note}
               </p>
             )}
             {cls.lecturer && (
@@ -237,34 +282,89 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
               </p>
             )}
 
-            <div className="flex items-center gap-3 pt-1 text-[12px] text-[var(--ink-muted)]">
-              {cls.override ? (
+            {isEditingRoom ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1.5">
+                <input
+                  type="text"
+                  value={roomInput}
+                  onChange={(e) => setRoomInput(e.target.value)}
+                  placeholder="Phòng mới (vd: E105)"
+                  className="px-input py-1 text-[12.5px] w-36"
+                />
+                <select
+                  aria-label="Cơ sở mới"
+                  value={campusInput}
+                  onChange={(e) => setCampusInput(e.target.value as CampusCode)}
+                  className="px-input py-1 text-[12.5px]"
+                >
+                  <option value="CS2">CS2</option>
+                  <option value="CS1">CS1</option>
+                </select>
                 <button
                   type="button"
-                  onClick={() => onRemoveOverride(cls.override!.id)}
-                  className="underline cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                  onClick={() => {
+                    const cleanRoom = roomInput.trim().toUpperCase();
+                    if (!cleanRoom) return;
+                    onQuickOverrideClass(cls, dayCell.date, 'ROOM_CHANGE', {
+                      newRoom: cleanRoom,
+                      newCampus: campusInput,
+                    });
+                    setEditingRoomClassId(null);
+                    setRoomInput('');
+                  }}
+                  className="px-btn px-btn-primary py-1 text-[12px]"
                 >
-                  Khôi phục lịch gốc
+                  Lưu phòng
                 </button>
-              ) : (
-                <>
+                <button
+                  type="button"
+                  onClick={() => setEditingRoomClassId(null)}
+                  className="text-[12px] text-[var(--ink-muted)] cursor-pointer bg-transparent border-0 px-1"
+                >
+                  Hủy
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-[12px] text-[var(--ink-muted)]">
+                {cls.override ? (
                   <button
                     type="button"
-                    onClick={() => onQuickOverrideClass(cls, dayCell.date, 'CANCELLED')}
-                    className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    onClick={() => onRemoveOverride(cls.override!.id)}
+                    className="underline cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
                   >
-                    Đánh dấu nghỉ buổi này
+                    Khôi phục lịch gốc
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onQuickOverrideClass(cls, dayCell.date, 'ONLINE_SWITCH')}
-                    className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
-                  >
-                    Chuyển Online
-                  </button>
-                </>
-              )}
-            </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRoomClassId(cls.id);
+                        setRoomInput('');
+                        setCampusInput(cls.campus === 'CS1' ? 'CS1' : 'CS2');
+                      }}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      Đổi phòng
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickOverrideClass(cls, dayCell.date, 'CANCELLED')}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      Báo nghỉ
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onQuickOverrideClass(cls, dayCell.date, 'ONLINE_SWITCH')}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                    >
+                      Học Online
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </article>
         );
       })}
@@ -284,11 +384,11 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
               borderLeft: `4px solid ${categoryAccentColor(item.category)}`,
             }}
           >
-            {/* Quiet Metadata + Countdown */}
             <div className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]">
               <p className="font-medium text-[var(--ink-muted)]">
                 {isDeadlineView ? 'Hạn đăng ký / Nộp' : CATEGORY_LABELS_VI[item.category]} ·{' '}
-                {item.source} · {campusText(item.campus, item.locationText)}
+                {SOURCE_LABELS_VI[item.source]} ·{' '}
+                {formatCleanLocation(item.campus, item.locationText)}
               </p>
               {countdown && (
                 <span
@@ -304,22 +404,22 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
 
             <p className="text-[14px] font-normal leading-relaxed">{item.summary}</p>
 
-            {/* Show linked second milestone if this event has BOTH a deadline and an event date */}
-            {item.deadlineAt && item.eventStartAt && item.deadlineAt.slice(0, 10) !== item.eventStartAt.slice(0, 10) && (
-              <p className="font-mono-px text-[12px] text-[var(--ink-muted)]">
-                {isDeadlineView
-                  ? `Sự kiện diễn ra ngày ${item.eventStartAt.slice(0, 10)}`
-                  : `Hạn chót đăng ký/nộp: ${item.deadlineAt.slice(0, 10)}`}
-              </p>
-            )}
+            {item.deadlineAt &&
+              item.eventStartAt &&
+              toVietnamDateKey(item.deadlineAt) !== toVietnamDateKey(item.eventStartAt) && (
+                <p className="font-mono-px text-[12px] text-[var(--ink-muted)]">
+                  {isDeadlineView
+                    ? `Diễn ra ngày ${toVietnamDateKey(item.eventStartAt)}`
+                    : `Hạn đăng ký/nộp: ${toVietnamDateKey(item.deadlineAt)}`}
+                </p>
+              )}
 
             {item.attachmentNames.length > 0 && (
               <p className="text-[12.5px] text-[var(--ink-muted)]">
-                Đính kèm: {item.attachmentNames.join(', ')}
+                Tệp đính kèm: {item.attachmentNames.join(', ')}
               </p>
             )}
 
-            {/* Minimal Action Row */}
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--line-subtle)]">
               <div className="flex items-center gap-3">
                 {item.registrationUrl && (
@@ -328,7 +428,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
                     onClick={() => onOpenUrl(item.registrationUrl!)}
                     className="px-btn px-btn-primary py-1 text-[12.5px]"
                   >
-                    Mở form đăng ký
+                    Mở biểu mẫu
                   </button>
                 )}
                 {item.sourceUrl && (
@@ -346,9 +446,10 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
                 <button
                   type="button"
                   onClick={() => onTogglePin(item.id)}
-                  className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
+                  className="inline-flex items-center gap-1 cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--ink-outline)]"
                 >
-                  {item.isPinned ? 'Bỏ ghim' : 'Ghim'}
+                  <PixelPinFlag pinned={item.isPinned} size={10} />
+                  <span>{item.isPinned ? 'Đã ghim' : 'Ghim'}</span>
                 </button>
                 <button
                   type="button"
@@ -362,6 +463,37 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
           </article>
         );
       })}
+
+      {/* Focus block: Upcoming deadlines within next few days */}
+      {nearbyUpcoming.length > 0 && (
+        <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2">
+          <p className="text-[12.5px] font-semibold text-[var(--ink-muted)]">
+            Sắp tới hạn trong vài ngày tới
+          </p>
+          {nearbyUpcoming.map((up) => {
+            const target = toVietnamDateKey(
+              up.deadlineAt ?? up.eventStartAt ?? up.publishedAt,
+            );
+            return (
+              <div
+                key={up.id}
+                className="px-3 py-2 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex items-center justify-between gap-2 text-[13px]"
+              >
+                <span className="truncate font-medium">{up.title}</span>
+                {onJumpToDate && (
+                  <button
+                    type="button"
+                    onClick={() => onJumpToDate(target)}
+                    className="font-mono-px text-[12px] font-semibold underline shrink-0 cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
+                  >
+                    {target}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 };

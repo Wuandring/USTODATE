@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_OFFICIAL_SENDERS,
   DEFAULT_PINNED_FB_GROUPS,
+  DEFAULT_TRUSTED_FB_AUTHORS,
   EXTENSION_BRIDGE_PORT,
+  HCMUS_PERIOD_SCHEDULE,
 } from '../../shared/hcmus-constants';
+import {
+  todayVietnamDateKey,
+  toVietnamDateKey,
+} from '../../shared/date-utils';
 import type {
   AppSettings,
   CalendarClassInstance,
@@ -22,7 +28,6 @@ import type {
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
-import { HCMUS_PERIOD_SCHEDULE } from '../../shared/hcmus-constants';
 import { calculateTranscriptOverview } from '../connectors/GpaCalculator';
 import type { DatabaseManager } from './DatabaseManager';
 import { DEFAULT_FILTER_RULE } from './FilterSpecification';
@@ -31,23 +36,8 @@ import {
   buildFtsMatchQuery,
 } from './VietnameseSearchNormalizer';
 
-function toLocalDateKey(isoOrDate: string): string {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)) return isoOrDate;
-  const d = new Date(isoOrDate);
-  if (Number.isNaN(d.getTime())) return isoOrDate.slice(0, 10);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
-export function getTodayLocalKey(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const toLocalDateKey = toVietnamDateKey;
+export const getTodayLocalKey = todayVietnamDateKey;
 
 function mapCategoryToSticker(category: ItemCategory): StickerType {
   switch (category) {
@@ -885,6 +875,7 @@ export class AcademicRepository {
       useDemoData: true,
       lecturerEmails: [...DEFAULT_OFFICIAL_SENDERS],
       pinnedFbGroups: [...DEFAULT_PINNED_FB_GROUPS],
+      trustedFbAuthors: [...DEFAULT_TRUSTED_FB_AUTHORS],
       extensionPairToken: 'ustodate-local-' + EXTENSION_BRIDGE_PORT,
       customFilterRule: DEFAULT_FILTER_RULE,
       themeMode: 'MORNING',

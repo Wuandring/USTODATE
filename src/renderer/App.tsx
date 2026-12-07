@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { todayVietnamDateKey, toVietnamDateKey } from '../shared/date-utils';
 import type { SecretUpdatePayload } from '../shared/preload-api';
 import type {
   AppSettings,
@@ -17,26 +18,24 @@ import {
   type CalendarFilterMode,
   LocketDeskCalendar,
 } from './components/LocketDeskCalendar';
-import { PixelDeskLogo, PixelSearchIcon } from './components/PixelSprites';
+import {
+  PixelDeskLogo,
+  PixelPlantPot,
+  PixelSearchIcon,
+} from './components/PixelSprites';
 import { SettingsNotebookView } from './components/SettingsNotebookView';
 import { SpotlightSearchModal } from './components/SpotlightSearchModal';
 import { getBridge } from './lib/bridge';
 
 type DeskTab = 'CALENDAR' | 'FEED' | 'ACADEMIC' | 'SETTINGS';
 
-function todayDateStr(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(
-    d.getDate(),
-  ).padStart(2, '0')}`;
-}
-
 export const App: React.FC = () => {
   const bridge = useMemo(() => getBridge(), []);
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month1Based, setMonth1Based] = useState(now.getMonth() + 1);
-  const [selectedDate, setSelectedDate] = useState(todayDateStr());
+  const todayStr = todayVietnamDateKey();
+  const [initY, initM] = todayStr.split('-').map(Number);
+  const [year, setYear] = useState(initY || new Date().getFullYear());
+  const [month1Based, setMonth1Based] = useState(initM || new Date().getMonth() + 1);
+  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [activeTab, setActiveTab] = useState<DeskTab>('CALENDAR');
   const [calendarFilter, setCalendarFilter] = useState<CalendarFilterMode>('ALL');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -90,9 +89,8 @@ export const App: React.FC = () => {
         const list = await bridge.getFeedItems({ limit: 200 });
         const found = list.find((i) => i.id === itemId);
         if (found) {
-          const dt = (found.deadlineAt ?? found.eventStartAt ?? found.publishedAt).slice(
-            0,
-            10,
+          const dt = toVietnamDateKey(
+            found.deadlineAt ?? found.eventStartAt ?? found.publishedAt,
           );
           const [y, m] = dt.split('-').map(Number);
           if (y && m) {
@@ -128,20 +126,17 @@ export const App: React.FC = () => {
     );
   }, [cells, selectedDate]);
 
-  // Urgent reminders: upcoming Học phí / ĐKHP (<= 14 days) or <48h deadlines
-  const urgentAlerts = useMemo(() => {
+  const upcomingAlerts = useMemo(() => {
     const nowMs = Date.now();
-    return feedItems
-      .filter((it) => {
-        if (it.isRead) return false;
-        const target = it.deadlineAt ?? it.eventStartAt;
-        if (!target) return false;
-        const diffHours = (new Date(target).getTime() - nowMs) / 3_600_000;
-        if (diffHours < -6) return false;
-        if (it.category === 'HOC_PHI' && diffHours <= 14 * 24) return true;
-        return diffHours <= 48;
-      })
-      .slice(0, 2);
+    return feedItems.filter((it) => {
+      if (it.isRead) return false;
+      const target = it.deadlineAt ?? it.eventStartAt;
+      if (!target) return false;
+      const diffHours = (new Date(target).getTime() - nowMs) / 3_600_000;
+      if (diffHours < -6) return false;
+      if (it.category === 'HOC_PHI' && diffHours <= 14 * 24) return true;
+      return diffHours <= 72;
+    });
   }, [feedItems]);
 
   const jumpToDate = (dateStr: string) => {
@@ -157,7 +152,7 @@ export const App: React.FC = () => {
   const handleIngestFiles = async (paths: string[]) => {
     const res = await bridge.ingestLocalFiles(paths);
     if (res.processed > 0) {
-      setToastBanner(`Đã tóm tắt và ghim ${res.processed} tài liệu lên lịch.`);
+      setToastBanner(`Đã đọc và ghim ${res.processed} tài liệu lên lịch.`);
       setTimeout(() => setToastBanner(''), 3500);
       await refreshAll();
     }
@@ -196,6 +191,7 @@ export const App: React.FC = () => {
               <span className="font-mono-px text-[16px] font-bold tracking-tight">
                 USTODATE
               </span>
+              <PixelPlantPot size={18} />
             </div>
 
             <nav className="px-segment-group" aria-label="Điều hướng chính">
@@ -226,7 +222,7 @@ export const App: React.FC = () => {
           >
             <span className="inline-flex items-center gap-2 truncate">
               <PixelSearchIcon size={14} />
-              <span>Tìm nhanh không dấu...</span>
+              <span>Tìm môn học, thầy cô, đrl...</span>
             </span>
             <kbd className="font-mono-px text-[11px] font-semibold px-1.5 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-cream)] text-[var(--ink-outline)]">
               Ctrl+Shift+U
@@ -239,9 +235,9 @@ export const App: React.FC = () => {
                 type="button"
                 onClick={() => void handleIngestFiles([])}
                 className="px-segment-btn"
-                title="Chọn hoặc kéo thả file .pdf, .docx, .xlsx vào màn hình để tóm tắt"
+                title="Chọn hoặc kéo thả file PDF, Word, Excel để tóm tắt"
               >
-                + Tệp
+                Đọc file
               </button>
               <button
                 type="button"
@@ -250,9 +246,9 @@ export const App: React.FC = () => {
                   setSyncStatus(st);
                   await refreshAll();
                 }}
-                className="px-segment-btn"
+                className={`px-segment-btn ${syncStatus?.isSyncing ? 'px-sync-pulse' : ''}`}
               >
-                {syncStatus?.isSyncing ? 'Đang quét...' : 'Đồng bộ'}
+                {syncStatus?.isSyncing ? 'Đang cập nhật...' : 'Làm mới'}
               </button>
             </div>
 
@@ -267,42 +263,42 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {/* Clear Demo Banner + Urgent Tuition / <48h Deadline Strip */}
-        {(settings?.useDemoData || urgentAlerts.length > 0) && (
+        {/* Demo Indicator & Urgent Tuition / Deadline Reminder */}
+        {(settings?.useDemoData || upcomingAlerts.length > 0) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
-            {urgentAlerts.length > 0 ? (
+            {upcomingAlerts.length > 0 ? (
               <div
                 className="flex-1 min-w-[280px] px-3 py-1.5 rounded-[4px] border border-[var(--conflict-border)] flex flex-wrap items-center justify-between gap-2"
                 style={{ backgroundColor: 'var(--hl-urgent-bg)' }}
               >
                 <span className="font-semibold">
-                  Nhắc gấp: {urgentAlerts[0].title}
+                  Sắp tới hạn: {upcomingAlerts[0].title}
                 </span>
                 <div className="flex items-center gap-3 text-[12.5px]">
                   <button
                     type="button"
                     onClick={() =>
                       jumpToDate(
-                        (
-                          urgentAlerts[0].deadlineAt ??
-                          urgentAlerts[0].eventStartAt ??
-                          urgentAlerts[0].publishedAt
-                        ).slice(0, 10),
+                        toVietnamDateKey(
+                          upcomingAlerts[0].deadlineAt ??
+                            upcomingAlerts[0].eventStartAt ??
+                            upcomingAlerts[0].publishedAt,
+                        ),
                       )
                     }
                     className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
                   >
                     Xem trên lịch
                   </button>
-                  {urgentAlerts[0].registrationUrl && (
+                  {upcomingAlerts[0].registrationUrl && (
                     <button
                       type="button"
                       onClick={() =>
-                        void bridge.openExternalUrl(urgentAlerts[0].registrationUrl!)
+                        void bridge.openExternalUrl(upcomingAlerts[0].registrationUrl!)
                       }
                       className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
                     >
-                      Mở cổng / Form
+                      Mở cổng / biểu mẫu
                     </button>
                   )}
                 </div>
@@ -316,13 +312,13 @@ export const App: React.FC = () => {
                 className="px-3 py-1.5 rounded-[4px] border border-[var(--line-subtle)] flex items-center gap-3 text-[12.5px]"
                 style={{ backgroundColor: 'var(--sticky-butter)' }}
               >
-                <span>Đang hiển thị dữ liệu mẫu KHTN</span>
+                <span>Đang dùng dữ liệu ví dụ</span>
                 <button
                   type="button"
                   onClick={() => setActiveTab('SETTINGS')}
                   className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
                 >
-                  Kết nối kênh thật
+                  Thiết lập tài khoản
                 </button>
                 <button
                   type="button"
@@ -333,7 +329,7 @@ export const App: React.FC = () => {
                   }}
                   className="font-medium underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-muted)] hover:text-[var(--ink-outline)]"
                 >
-                  Tắt mẫu
+                  Tắt dữ liệu ví dụ
                 </button>
               </div>
             )}
@@ -347,13 +343,13 @@ export const App: React.FC = () => {
             style={{ backgroundColor: 'var(--sticky-butter)' }}
           >
             {isDraggingFile
-              ? 'Thả tệp PDF / Word / Excel vào đây để USTODATE tóm tắt và ghim lên lịch.'
+              ? 'Thả tệp PDF, Word hoặc Excel vào đây để đọc nhanh và ghim lên lịch.'
               : toastBanner}
           </div>
         )}
 
         {/* Main Pixel Desk Mat */}
-        <main className="px-desk-surface p-3.5 md:p-4">
+        <main key={activeTab} className="px-desk-surface px-animate-in p-3.5 md:p-4">
           {activeTab === 'CALENDAR' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
               <div className="lg:col-span-7">
@@ -380,7 +376,7 @@ export const App: React.FC = () => {
                       setMonth1Based((m) => m + 1);
                     }
                   }}
-                  onJumpToday={() => jumpToDate(todayDateStr())}
+                  onJumpToday={() => jumpToDate(todayVietnamDateKey())}
                   onChangeFilter={setCalendarFilter}
                 />
               </div>
@@ -388,6 +384,7 @@ export const App: React.FC = () => {
               <div className="lg:col-span-5">
                 <DayCardStack
                   dayCell={selectedDayCell}
+                  upcomingFocusItems={upcomingAlerts}
                   onOpenUrl={(url) => void bridge.openExternalUrl(url)}
                   onMarkRead={async (id, r) => {
                     await bridge.markItemRead(id, r);
@@ -397,18 +394,26 @@ export const App: React.FC = () => {
                     await bridge.toggleItemPin(id);
                     await refreshAll();
                   }}
-                  onQuickOverrideClass={async (cls, date, type) => {
+                  onQuickOverrideClass={async (cls, date, type, roomDetails) => {
                     await bridge.upsertScheduleOverride({
                       courseCode: cls.courseCode,
                       courseName: cls.courseName,
                       targetDate: date,
                       overrideType: type,
-                      newRoom: type === 'ONLINE_SWITCH' ? 'Online' : undefined,
-                      newCampus: type === 'ONLINE_SWITCH' ? 'ONLINE' : cls.campus,
+                      newRoom:
+                        type === 'ONLINE_SWITCH'
+                          ? 'Online'
+                          : roomDetails?.newRoom,
+                      newCampus:
+                        type === 'ONLINE_SWITCH'
+                          ? 'ONLINE'
+                          : (roomDetails?.newCampus ?? cls.campus),
                       note:
                         type === 'CANCELLED'
-                          ? 'Đánh dấu nghỉ buổi học này'
-                          : 'Chuyển sang học trực tuyến (Online)',
+                          ? 'Đã đánh dấu nghỉ buổi này'
+                          : type === 'ROOM_CHANGE'
+                            ? `Đổi từ phòng ${cls.room} sang ${roomDetails?.newRoom ?? 'mới'}`
+                            : 'Chuyển sang học trực tuyến',
                     });
                     await refreshAll();
                   }}
@@ -416,6 +421,7 @@ export const App: React.FC = () => {
                     await bridge.deleteScheduleOverride(id);
                     await refreshAll();
                   }}
+                  onJumpToDate={jumpToDate}
                 />
               </div>
             </div>

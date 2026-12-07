@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname } from 'node:path';
 import { createRequire } from 'node:module';
 import type { RawAcademicItem } from '../../shared/types';
@@ -183,8 +183,14 @@ export class OutlookMailAdapter implements ISourceConnector {
     processed: number;
     titles: string[];
   }> {
+    const MAX_FILE_BYTES = 15 * 1024 * 1024;
     const titles: string[] = [];
     for (const filePath of filePaths) {
+      if (!existsSync(filePath)) continue;
+      const stat = statSync(filePath);
+      if (!stat.isFile() || stat.size === 0 || stat.size > MAX_FILE_BYTES) {
+        continue;
+      }
       const fileName = basename(filePath);
       const ext = extname(fileName).toLowerCase();
       const buffer = readFileSync(filePath);
