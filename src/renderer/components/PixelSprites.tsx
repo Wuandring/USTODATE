@@ -206,8 +206,8 @@ export const PixelLampSprite: React.FC<{ isNight: boolean; size?: number }> = ({
   >
     {isNight && (
       <>
-        <rect x="4" y="8" width="5" height="2" fill="#93C5FD" opacity="0.45" />
-        <rect x="3" y="10" width="6" height="3" fill="#93C5FD" opacity="0.25" />
+        <rect x="4" y="8" width="5" height="2" fill="#FBBF24" opacity="0.48" />
+        <rect x="3" y="10" width="6" height="3" fill="#FBBF24" opacity="0.26" />
       </>
     )}
     <rect x="4" y="3" width="5" height="1" fill="#1D3668" />
@@ -217,7 +217,7 @@ export const PixelLampSprite: React.FC<{ isNight: boolean; size?: number }> = ({
       y="4"
       width="5"
       height="2"
-      fill={isNight ? '#FFB703' : '#93C5FD'}
+      fill={isNight ? '#FFB703' : '#FDE68A'}
     />
     <rect
       x="6"
@@ -301,10 +301,10 @@ export const PixelCoffeeMug: React.FC<{ size?: number }> = ({ size = 28 }) => (
     shapeRendering="crispEdges"
     aria-hidden="true"
   >
-    <rect x="5" y="2" width="1" height="2" fill="#2563EB" className="px-steam-1" />
-    <rect x="8" y="1" width="1" height="3" fill="#2563EB" className="px-steam-2" />
-    <rect x="3" y="6" width="8" height="7" fill="#EFF6FF" stroke="#1D3668" strokeWidth="1" />
-    <rect x="4" y="6" width="6" height="2" fill="#1D3668" />
+    <rect x="5" y="2" width="1" height="2" fill="#D97706" className="px-steam-1" />
+    <rect x="8" y="1" width="1" height="3" fill="#D97706" className="px-steam-2" />
+    <rect x="3" y="6" width="8" height="7" fill="#FFF6D6" stroke="#1D3668" strokeWidth="1" />
+    <rect x="4" y="6" width="6" height="2" fill="#8C5A3C" />
     <rect x="11" y="7" width="2" height="1" fill="#1D3668" />
     <rect x="12" y="8" width="1" height="3" fill="#1D3668" />
     <rect x="11" y="11" width="2" height="1" fill="#1D3668" />

@@ -94,6 +94,8 @@ function buildAppServices(dbPath: string, vaultPath: string) {
   const hcmusMoodle = new HcmusMoodleAdapter(() => ({
     baseUrl: getCurrentSettings().generalMoodleUrl,
     token: vault.getSecret('generalMoodleToken'),
+    icsUrl: getCurrentSettings().generalMoodleIcsUrl,
+    sessionConnected: getCurrentSettings().moodleSessionConnected,
   }));
   const fitMoodle = FitMoodleMcpAdapter.fromCredentialStore(
     vault,
@@ -358,7 +360,24 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(
     IPC_CHANNELS.OPEN_INTERACTIVE_AUTH,
-    async (_e, channel: 'PORTAL' | 'OUTLOOK') => {
+    async (_e, channel: 'MOODLE' | 'PORTAL' | 'OUTLOOK') => {
+      if (channel === 'MOODLE') {
+        const res = await services.hcmusMoodle.openInteractiveMoodleWindow(
+          services.pipeline,
+          (connected) => {
+            services.repo.saveSettings({
+              ...services.getCurrentSettings(),
+              moodleSessionConnected: connected,
+            });
+          },
+        );
+        services.eventBus.emit('TRANSCRIPT_UPDATED', {
+          gpa4: services.repo.getTranscriptOverview().gpa4,
+          gpa10: services.repo.getTranscriptOverview().gpa10,
+          creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+        });
+        return { ok: res.ok, message: res.message };
+      }
       if (channel === 'PORTAL') {
         const res = await services.portalAdapter.openInteractivePortalWindow(() => {
           services.eventBus.emit('TRANSCRIPT_UPDATED', {

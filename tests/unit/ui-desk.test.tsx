@@ -36,11 +36,17 @@ describe('USTODATE Pixel Study Desk UI', () => {
       expect(screen.getByText(/Thời khóa biểu tuần/i)).toBeInTheDocument();
     });
 
-    // Switch to Settings tab: general HCMUS Moodle primary, FIT Moodle optional toggle, custom cursor toggle
+    // Switch to Settings tab: general HCMUS Moodle primary (no token required), FIT Moodle optional toggle, custom cursor toggle
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     await waitFor(() => {
       expect(
-        screen.getByText(/1\. Moodle Trường \(courses\.hcmus\.edu\.vn/i),
+        screen.getByText(/1\. Moodle Trường \/ Khoa/i),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Đăng nhập Moodle' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Moodle Trường' }),
       ).toBeInTheDocument();
     });
 

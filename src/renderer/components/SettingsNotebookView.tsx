@@ -13,7 +13,9 @@ interface SettingsNotebookViewProps {
   onSaveSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onSaveSecrets: (payload: SecretUpdatePayload) => Promise<void>;
   onToggleDemoData: (enabled: boolean) => Promise<void>;
-  onOpenAuth: (channel: 'PORTAL' | 'OUTLOOK') => Promise<void>;
+  onOpenAuth: (
+    channel: 'MOODLE' | 'PORTAL' | 'OUTLOOK',
+  ) => Promise<{ ok: boolean; message: string }>;
   onSyncAll: () => Promise<void>;
   onOpenUrl: (url: string) => void;
   onTestGeneralMoodle: () => Promise<{ ok: boolean; message: string }>;
@@ -31,6 +33,9 @@ const FILTER_CATEGORIES: Array<[ItemCategory, string]> = [
   ['HOC_VU', 'Học vụ'],
 ];
 
+const GENERAL_MOODLE_URL = 'https://courses.hcmus.edu.vn';
+const FIT_MOODLE_URL = 'https://courses.fit.hcmus.edu.vn';
+
 export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   settings,
   syncStatus,
@@ -47,7 +52,10 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   const [preferredCampus, setPreferredCampus] = useState(settings.preferredCampus);
   const [geminiKey, setGeminiKey] = useState('');
   const [generalMoodleUrl, setGeneralMoodleUrl] = useState(
-    settings.generalMoodleUrl ?? 'https://courses.hcmus.edu.vn',
+    settings.generalMoodleUrl ?? GENERAL_MOODLE_URL,
+  );
+  const [generalMoodleIcsUrl, setGeneralMoodleIcsUrl] = useState(
+    settings.generalMoodleIcsUrl ?? '',
   );
   const [generalMoodleToken, setGeneralMoodleToken] = useState('');
   const [generalMoodleTestMsg, setGeneralMoodleTestMsg] = useState('');
@@ -97,7 +105,14 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     syncStatus?.connectors.find((c) => c.source === src);
 
   const normalizedGeneralUrl =
-    generalMoodleUrl.trim().replace(/\/+$/, '') || 'https://courses.hcmus.edu.vn';
+    generalMoodleUrl.trim().replace(/\/+$/, '') || GENERAL_MOODLE_URL;
+
+  const isMoodleConnected = Boolean(
+    settings.moodleSessionConnected ||
+      settings.generalMoodleIcsUrl ||
+      settings.hasGeneralMoodleToken ||
+      getStatusFor('HCMUS_MOODLE')?.connected,
+  );
 
   const handleSaveAll = async () => {
     const lecturerEmails = lecturerText
@@ -134,6 +149,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     await onSaveSettings({
       preferredCampus,
       generalMoodleUrl: normalizedGeneralUrl,
+      generalMoodleIcsUrl: generalMoodleIcsUrl.trim() || undefined,
       enableFitMoodle,
       moodleUsername: moodleUsername.trim() || undefined,
       lecturerEmails,
@@ -152,13 +168,23 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
     flashNotice('Đã lưu cài đặt.');
   };
 
-  const handleSaveAndTestGeneralMoodle = async () => {
+  const handleInteractiveMoodleLogin = async () => {
     await onSaveSettings({ generalMoodleUrl: normalizedGeneralUrl });
+    setGeneralMoodleTestMsg('Đang mở cửa sổ đăng nhập Moodle...');
+    const res = await onOpenAuth('MOODLE');
+    setGeneralMoodleTestMsg(res.message);
+  };
+
+  const handleSaveAndTestGeneralMoodle = async () => {
+    await onSaveSettings({
+      generalMoodleUrl: normalizedGeneralUrl,
+      generalMoodleIcsUrl: generalMoodleIcsUrl.trim() || undefined,
+    });
     if (generalMoodleToken.trim()) {
       await onSaveSecrets({ generalMoodleToken: generalMoodleToken.trim() });
       setGeneralMoodleToken('');
     }
-    setGeneralMoodleTestMsg('Đang kiểm tra kết nối tới Moodle Trường...');
+    setGeneralMoodleTestMsg('Đang kiểm tra kết nối Moodle...');
     const res = await onTestGeneralMoodle();
     setGeneralMoodleTestMsg(
       res.ok ? `Kết nối thành công: ${res.message}` : `Chưa nối được: ${res.message}`,
@@ -208,85 +234,126 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             </button>
           </div>
 
-          {/* Step 1: General HCMUS Moodle (Primary for all faculties) + Optional FIT Moodle */}
-          <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2">
+          {/* Step 1: Zero-Token 1-Click Moodle Login + Optional .ics / FIT MCP */}
+          <div className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-[14.5px] font-bold">
-                1. Moodle Trường (courses.hcmus.edu.vn — dùng cho mọi khoa)
+                1. Moodle Trường / Khoa (tùy chọn — không cần mã Token)
               </h2>
               <span
                 className="font-mono-px text-[11.5px] font-semibold px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)]"
                 style={{
-                  backgroundColor:
-                    settings.hasGeneralMoodleToken ||
-                    getStatusFor('HCMUS_MOODLE')?.connected
-                      ? 'var(--sticky-mint)'
-                      : 'var(--paper-cream)',
+                  backgroundColor: isMoodleConnected
+                    ? 'var(--sticky-mint)'
+                    : 'var(--paper-cream)',
                 }}
               >
-                {settings.hasGeneralMoodleToken ? 'Đã kết nối' : 'Chưa nối'}
+                {isMoodleConnected ? 'Đã kết nối' : 'Chưa nối'}
               </span>
             </div>
-            <ol className="text-[13px] text-[var(--ink-muted)] list-decimal pl-5 space-y-0.5">
-              <li>
-                Kiểm tra địa chỉ Moodle bên dưới (mặc định{' '}
-                <code className="font-mono-px">courses.hcmus.edu.vn</code>, có thể đổi nếu khoa bạn dùng trang riêng).
-              </li>
-              <li>
-                Bấm <strong className="text-[var(--ink-outline)]">Mở trang lấy mã</strong> rồi đăng nhập bằng tài khoản sinh viên trường.
-              </li>
-              <li>
-                Tìm dòng <strong className="text-[var(--ink-outline)]">Moodle mobile web service</strong>, sao chép mã khóa rồi dán vào đây.
-              </li>
-            </ol>
 
-            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <p className="text-[13px] text-[var(--ink-muted)] leading-relaxed">
+              Trang <em>Khóa bảo mật</em> của Moodle Trường thường bị ẩn hoặc lớp bạn chưa có môn trên đó. Bạn chỉ cần bấm{' '}
+              <strong className="text-[var(--ink-outline)]">Đăng nhập Moodle</strong> (giống như lúc đăng nhập Outlook/Portal), hoặc có thể bỏ qua nếu giảng viên không giao bài trên Moodle.
+            </p>
+
+            {/* Quick Faculty Presets + Editable URL */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="px-segment-group" role="group" aria-label="Chọn nhanh trang Moodle">
+                <button
+                  type="button"
+                  onClick={() => setGeneralMoodleUrl(GENERAL_MOODLE_URL)}
+                  className={`px-segment-btn text-[12px] py-1 px-2.5 ${
+                    normalizedGeneralUrl === GENERAL_MOODLE_URL ? 'is-active' : ''
+                  }`}
+                >
+                  Moodle Trường
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGeneralMoodleUrl(FIT_MOODLE_URL)}
+                  className={`px-segment-btn text-[12px] py-1 px-2.5 ${
+                    normalizedGeneralUrl === FIT_MOODLE_URL ? 'is-active' : ''
+                  }`}
+                >
+                  Moodle Khoa CNTT
+                </button>
+              </div>
+
               <input
                 type="text"
                 aria-label="Địa chỉ Moodle Trường"
                 value={generalMoodleUrl}
                 onChange={(e) => setGeneralMoodleUrl(e.target.value)}
                 placeholder="https://courses.hcmus.edu.vn"
-                className="px-input sm:w-56 text-[12.5px]"
+                className="px-input flex-1 min-w-[200px] text-[12.5px] py-1.5"
               />
-              <input
-                type="password"
-                aria-label="Mã Moodle Trường"
-                value={generalMoodleToken}
-                onChange={(e) => setGeneralMoodleToken(e.target.value)}
-                placeholder={
-                  settings.hasGeneralMoodleToken
-                    ? '•••••••••••• (đã lưu — dán mới nếu cần đổi)'
-                    : 'Dán mã Moodle Trường vào đây...'
-                }
-                className="px-input flex-1 min-w-[190px]"
-              />
-            </div>
 
-            <div className="flex flex-wrap gap-2 items-center">
               <button
                 type="button"
-                onClick={() => onOpenUrl(`${normalizedGeneralUrl}/user/managetoken.php`)}
-                className="px-btn text-[12.5px]"
-              >
-                Mở trang lấy mã
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleSaveAndTestGeneralMoodle()}
+                onClick={() => void handleInteractiveMoodleLogin()}
                 className="px-btn px-btn-primary text-[12.5px]"
               >
-                Lưu &amp; Kiểm tra
+                Đăng nhập Moodle
               </button>
             </div>
+
             {generalMoodleTestMsg && (
               <p className="text-[12.5px] font-medium text-[var(--ink-outline)]">
                 {generalMoodleTestMsg}
               </p>
             )}
 
-            {/* Optional Add-on for FIT Students */}
-            <div className="mt-1.5 pt-2 border-t border-dashed border-[var(--line-subtle)] flex flex-col gap-2">
+            {/* Collapsible Advanced: .ics Calendar Export URL or Token */}
+            <details className="text-[12.5px] text-[var(--ink-muted)]">
+              <summary className="cursor-pointer font-semibold text-[var(--ink-outline)] select-none">
+                Nâng cao: Dán link Xuất lịch (.ics) hoặc mã Token (nếu có)
+              </summary>
+              <div className="mt-2.5 flex flex-col gap-2 pl-2 border-l-2 border-[var(--line-subtle)]">
+                <div className="flex flex-wrap gap-2 items-center">
+                  <input
+                    type="text"
+                    aria-label="Link Xuất lịch .ics Moodle"
+                    value={generalMoodleIcsUrl}
+                    onChange={(e) => setGeneralMoodleIcsUrl(e.target.value)}
+                    placeholder="Dán link Xuất lịch .ics từ Moodle (calendar/export.php)..."
+                    className="px-input flex-1 min-w-[210px] text-[12.5px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => onOpenUrl(`${normalizedGeneralUrl}/calendar/export.php`)}
+                    className="px-btn text-[12px]"
+                  >
+                    Mở trang Xuất lịch (.ics)
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-2 items-center">
+                  <input
+                    type="password"
+                    aria-label="Mã Moodle Trường"
+                    value={generalMoodleToken}
+                    onChange={(e) => setGeneralMoodleToken(e.target.value)}
+                    placeholder={
+                      settings.hasGeneralMoodleToken
+                        ? '•••••••••••• (đã lưu token)'
+                        : 'Hoặc dán mã Token 32 ký tự (nếu trang có hỗ trợ)...'
+                    }
+                    className="px-input flex-1 min-w-[210px] text-[12.5px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveAndTestGeneralMoodle()}
+                    className="px-btn px-btn-primary text-[12px]"
+                  >
+                    Lưu &amp; Kiểm tra
+                  </button>
+                </div>
+              </div>
+            </details>
+
+            {/* Optional FIT MCP toggle */}
+            <div className="pt-2 border-t border-dashed border-[var(--line-subtle)] flex flex-col gap-2">
               <label className="flex items-center justify-between gap-2 text-[13px] cursor-pointer">
                 <span className="font-medium">
                   Dùng thêm Moodle riêng của Khoa CNTT (<code className="font-mono-px">courses.fit.hcmus.edu.vn</code>)

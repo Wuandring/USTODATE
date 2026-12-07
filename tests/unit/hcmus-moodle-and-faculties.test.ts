@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { HcmusMoodleAdapter } from '../../src/main/connectors/HcmusMoodleAdapter';
+import {
+  HcmusMoodleAdapter,
+  parseMoodleIcsCalendar,
+} from '../../src/main/connectors/HcmusMoodleAdapter';
 import { parseHcmusMainNewsHtml } from '../../src/main/connectors/HcmusWebFeedAdapter';
 import { extractScheduleOverride } from '../../src/main/pipeline/ScheduleOverrideExtractor';
 import {
@@ -171,5 +174,41 @@ describe('General HCMUS Moodle, Cross-Faculty Parsing & Sail Cursor', () => {
     expect(SAIL_CURSOR_POINTER).toContain('6 1, pointer');
     expect(SAIL_CURSOR_DEFAULT).toContain('%231D3668');
     expect(SAIL_CURSOR_POINTER).toContain('%23E11D48');
+  });
+
+  it('parses Moodle .ics calendar exports with folded lines even when REST tokens are unavailable', async () => {
+    const sampleIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'BEGIN:VEVENT',
+      'UID:12345@courses.hcmus.edu.vn',
+      'SUMMARY:[MTH00030] Nộp bài tập Chuỗi số',
+      'DESCRIPTION:Nộp file PDF\\, hạn chót trước',
+      '  23:55 hôm nay',
+      'CATEGORIES:MTH00030',
+      'DTSTART:20261209T165500Z',
+      'DTEND:20261209T165500Z',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const parsed = parseMoodleIcsCalendar(sampleIcs);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].courseCode).toBe('MTH00030');
+    expect(parsed[0].deadlineAt).toBe('2026-12-09T16:55:00.000Z');
+    expect(parsed[0].rawContent).toContain('hạn chót trước 23:55');
+
+    const adapter = new HcmusMoodleAdapter(
+      () => ({ icsUrl: 'https://courses.hcmus.edu.vn/calendar/export_execute.php' }),
+      async () => new Response(sampleIcs, { status: 200 }),
+    );
+    expect(adapter.isConfigured()).toBe(true);
+    const check = await adapter.testConnection();
+    expect(check.ok).toBe(true);
+    expect(check.message).toContain('1 sự kiện');
+
+    const syncOut = await adapter.sync();
+    expect(syncOut.items).toHaveLength(1);
+    expect(syncOut.items[0].source).toBe('HCMUS_MOODLE');
   });
 });

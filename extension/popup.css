@@ -6,17 +6,17 @@
 
 body {
   width: 344px;
-  background: #eef3f9;
+  background: #f6efe4;
   font-family: 'Segoe UI', system-ui, sans-serif;
-  color: #142546;
+  color: #1b2d52;
   padding: 12px;
 }
 
 .desk-card {
-  background: #ffffff;
+  background: #fffdf9;
   border: 2px solid #1d3668;
   border-radius: 6px;
-  box-shadow: 3px 3px 0 #b8c7dc;
+  box-shadow: 3px 3px 0 #cfc2ae;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -88,13 +88,13 @@ textarea {
   padding: 7px 9px;
   font-size: 12px;
   font-family: inherit;
-  background: #f3f6fb;
-  color: #142546;
+  background: #f8f3ea;
+  color: #1b2d52;
 }
 
 input:focus,
 textarea:focus {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #d97706;
   outline-offset: 1px;
 }
 
@@ -110,26 +110,26 @@ textarea:focus {
   padding: 7px 10px;
   font-size: 12px;
   font-weight: 700;
-  color: #142546;
+  color: #1b2d52;
   cursor: pointer;
-  box-shadow: 2px 2px 0 #b8c7dc;
+  box-shadow: 2px 2px 0 #cfc2ae;
 }
 
 .btn:active {
   transform: translate(1px, 1px);
-  box-shadow: 1px 1px 0 #b8c7dc;
+  box-shadow: 1px 1px 0 #cfc2ae;
 }
 
 .btn.primary {
-  background: #dbeafe;
+  background: #fef0b8;
 }
 
 .btn.primary:hover {
-  background: #bfdbfe;
+  background: #fde28a;
 }
 
 .btn.secondary {
-  background: #f3f6fb;
+  background: #f8f3ea;
 }
 
 .stats {

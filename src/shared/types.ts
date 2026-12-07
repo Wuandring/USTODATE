@@ -249,6 +249,8 @@ export interface AppSettings {
   hasMoodleToken?: boolean;
   hasMoodleCookie?: boolean;
   generalMoodleUrl?: string;
+  generalMoodleIcsUrl?: string;
+  moodleSessionConnected?: boolean;
   hasGeneralMoodleToken?: boolean;
   enableFitMoodle?: boolean;
   useCustomCursor?: boolean;

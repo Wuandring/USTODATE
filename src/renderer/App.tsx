@@ -490,8 +490,9 @@ export const App: React.FC = () => {
                 await refreshAll();
               }}
               onOpenAuth={async (channel) => {
-                await bridge.openInteractiveAuth(channel);
+                const res = await bridge.openInteractiveAuth(channel);
                 await refreshAll();
+                return res;
               }}
               onSyncAll={async () => {
                 const st = await bridge.triggerSyncAll();

@@ -53,10 +53,9 @@ Lần đầu mở app, bạn sẽ thấy sẵn một bộ **dữ liệu ví dụ
 
 Mở tab **Cài đặt** trong ứng dụng, mọi bước đều có sẵn nút bấm đi kèm:
 
-1. **Moodle Trường (`courses.hcmus.edu.vn` — áp dụng cho mọi khoa):**
-   - Nếu khoa bạn dùng Moodle chính của trường, giữ nguyên địa chỉ `https://courses.hcmus.edu.vn` (hoặc sửa lại nếu khoa dùng tên miền riêng).
-   - Bấm **Mở trang lấy mã** để vào trang *Khóa bảo mật*, sao chép mã ở dòng *Moodle mobile web service*, dán vào ô rồi bấm **Lưu & Kiểm tra**.
-   - *(Tùy chọn cho sinh viên Khoa CNTT)*: Nếu học các môn trên `courses.fit.hcmus.edu.vn`, đánh dấu mục **Dùng thêm Moodle riêng của Khoa CNTT** ngay bên dưới để dán thêm mã FIT Moodle.
+1. **Moodle Trường / Khoa (`courses.hcmus.edu.vn` — tùy chọn, không cần Token):**
+   - Bấm **Đăng nhập Moodle** để đăng nhập trực tiếp giống Outlook/Portal. Nếu thầy cô không giao bài trên Moodle hoặc khóa học chưa mở trên `courses.hcmus.edu.vn`, bạn có thể bỏ qua bước này hoặc dán link **Xuất lịch (`.ics`)** trong mục *Nâng cao*.
+   - *(Tùy chọn cho sinh viên Khoa CNTT)*: Nếu học các môn trên `courses.fit.hcmus.edu.vn`, bạn có thể chọn nhanh **Moodle Khoa CNTT** hoặc đánh dấu mục *Dùng thêm Moodle riêng của Khoa CNTT* ngay bên dưới.
 2. **Mail Outlook trường (`@student.hcmus.edu.vn`):**
    - Bấm **Đăng nhập Outlook**, cửa sổ đăng nhập Microsoft quen thuộc sẽ hiện ra (hỗ trợ xác nhận 2 bước qua điện thoại). Đăng nhập xong và để cửa sổ ở hộp thư đến vài giây để app đồng bộ thư mới.
 3. **Portal Sinh viên (Thời khóa biểu, Lịch thi, Học phí, Điểm & GPA):**
