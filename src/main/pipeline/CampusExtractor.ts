@@ -106,12 +106,16 @@ function parseTimePair(rawBeforeOrAfter: string): { hour: number; min: number } 
 }
 
 function normalizeVietnameseDatePhrases(text: string): string {
-  // Strip score/ratio patterns (e.g. "8/10 điểm", "24/7", "2/4 tín chỉ") & academic year ranges
+  // Strip score/ratio patterns, academic year ranges, and article publish-date metadata
   return text
     .replace(/\b\d{1,2}\s*\/\s*10\s*(?:điểm|đ|diem)?\b/gi, ' ')
     .replace(/\b24\s*\/\s*7\b/g, ' ')
     .replace(/\b\d{1,2}\s*\/\s*\d{1,2}\s*(?:tín\s*chỉ|tc|buổi|tiết|slot|bạn|người)\b/gi, ' ')
     .replace(/\b20\d{2}\s*[-–]\s*20\d{2}\b/g, ' ')
+    .replace(
+      /(?:ngày\s*đăng|đăng\s*ngày|cập\s*nhật(?:\s*lúc|\s*ngày)?)\s*[:\-]?\s*\d{1,2}[\/\-]\d{1,2}(?:[\/\-]20\d{2})?/gi,
+      ' ',
+    )
     .replace(
       /(?:ngày\s*)?(\d{1,2})\s+tháng\s+(\d{1,2})\s+năm\s+(20\d{2})/gi,
       '$1/$2/$3',

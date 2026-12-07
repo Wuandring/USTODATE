@@ -317,6 +317,14 @@ export class IngestionPipeline {
     hash.update('|');
     hash.update(raw.rawContent);
     hash.update('|');
+    hash.update(raw.deadlineAt ?? '');
+    hash.update('|');
+    hash.update(raw.eventStartAt ?? '');
+    hash.update('|');
+    hash.update(raw.courseCode ?? '');
+    hash.update('|');
+    hash.update(raw.sourceUrl ?? '');
+    hash.update('|');
     hash.update((raw.attachments ?? []).map((a) => `${a.fileName}:${a.content.length}`).join(','));
     return hash.digest('hex').slice(0, 16);
   }

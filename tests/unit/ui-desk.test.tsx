@@ -36,17 +36,17 @@ describe('USTODATE Pixel Study Desk UI', () => {
       expect(screen.getByText(/Thời khóa biểu tuần/i)).toBeInTheDocument();
     });
 
-    // Switch to Settings tab: general HCMUS Moodle primary (no token required), FIT Moodle optional toggle, custom cursor toggle
+    // Switch to Settings tab: general HCMUS Moodle primary, separate optional Faculty Moodle, unlink & cleanup buttons
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     await waitFor(() => {
       expect(
-        screen.getByText(/1\. Moodle Trường \/ Khoa/i),
+        screen.getByRole('button', { name: 'Đăng nhập Moodle Trường' }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: 'Đăng nhập Moodle' }),
+        screen.getByRole('button', { name: 'Xóa hạn nộp đã qua' }),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole('button', { name: 'Moodle Trường' }),
+        screen.getByRole('button', { name: 'Xóa toàn bộ tin cũ' }),
       ).toBeInTheDocument();
     });
 
@@ -55,16 +55,18 @@ describe('USTODATE Pixel Study Desk UI', () => {
     ).not.toBeInTheDocument();
 
     fireEvent.click(
-      screen.getByLabelText(/Dùng thêm Moodle riêng của Khoa CNTT/i),
+      screen.getByLabelText(/Dùng thêm Moodle riêng của Khoa/i),
     );
     await waitFor(() => {
       expect(
         screen.getByRole('button', { name: 'Đăng nhập FIT Moodle' }),
       ).toBeInTheDocument();
-      expect(
-        screen.getByPlaceholderText(/Dán mã courses\.fit\.hcmus\.edu\.vn/i),
-      ).toBeInTheDocument();
     });
+
+    // Verify unlink buttons appear for connected demo Outlook & Portal channels
+    expect(
+      screen.getAllByRole('button', { name: 'Hủy liên kết' }).length,
+    ).toBeGreaterThanOrEqual(2);
 
     // Toggle custom sail cursor off -> system
     fireEvent.click(

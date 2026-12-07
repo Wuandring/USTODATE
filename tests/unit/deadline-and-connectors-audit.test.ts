@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { FbExtensionBridgeAdapter } from '../../src/main/connectors/FbExtensionBridgeAdapter';
-import { HcmusMoodleAdapter } from '../../src/main/connectors/HcmusMoodleAdapter';
+import {
+  HcmusMoodleAdapter,
+  parseMoodleIcsCalendar,
+} from '../../src/main/connectors/HcmusMoodleAdapter';
+import { resolveMoodleDeadlineEpochSec } from '../../src/main/connectors/moodleEventUtils';
 import {
   parsePortalExamsHtml,
   parsePortalGradesHtml,
@@ -240,5 +244,102 @@ describe('Deadline Accuracy, Moodle accessexception Fallback & Portal/Extension 
     const body = (await res.json()) as { ok: boolean; imported: number };
     expect(body.ok).toBe(true);
     expect(body.imported).toBe(1);
+  });
+
+  it('deduplicates equivalent Moodle items across endpoints, resolves timeduration closing dates, updates hashes, and prunes stale rows', async () => {
+    // 1. Duration window event from Moodle upcoming_view (opens Dec 1, duration 14 days -> closes Dec 15)
+    const dec1 = Date.UTC(2026, 11, 1, 1, 0, 0) / 1000;
+    const dueEpoch = resolveMoodleDeadlineEpochSec({
+      timestart: dec1,
+      timeduration: 14 * 86400,
+      eventtype: 'close',
+      name: 'Quiz 01',
+    });
+    expect(dueEpoch).toBe(dec1 + 14 * 86400);
+
+    // 2. Article publish date metadata must not become a fake deadline
+    expect(
+      extractVietnameseDateIso('Ngày đăng: 02/12/2026 - Thông báo kiểm tra ĐRL toàn trường.'),
+    ).toBeUndefined();
+
+    // 3. Same assignment from REST, calendar event ('is due'), and .ics -> stays 1 row & updates deadlineAt
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+    const bus = new DomainEventBus();
+    const pipeline = new IngestionPipeline(
+      repo,
+      bus,
+      new LocalHeuristicStrategy(),
+      new AttachmentParserRegistry(),
+      () => DEFAULT_FILTER_RULE,
+    );
+
+    await pipeline.ingest({
+      externalId: 'fit_moodle-cm-assign-501',
+      source: 'FIT_MOODLE',
+      title: '[CSC10008] Lab 03',
+      rawContent: 'Nộp bài Lab 03',
+      courseCode: 'CSC10008',
+      publishedAt: '2026-12-01T08:00:00+07:00',
+      deadlineAt: '2026-12-10T23:55:00+07:00',
+      sourceUrl: 'https://courses.fit.hcmus.edu.vn/mod/assign/view.php?id=501',
+      preDetectedCategory: 'DEADLINE',
+    });
+
+    await pipeline.ingest({
+      externalId: 'fit_moodle-key-csc10008-lab-03',
+      source: 'FIT_MOODLE',
+      title: '[CSC10008] Lab 03 is due',
+      rawContent: 'Nộp bài Lab 03',
+      courseCode: 'CSC10008',
+      publishedAt: '2026-12-01T08:00:00+07:00',
+      deadlineAt: '2026-12-12T23:55:00+07:00', // Lecturer extended deadline!
+      preDetectedCategory: 'DEADLINE',
+    });
+
+    const icsItems = parseMoodleIcsCalendar(
+      [
+        'BEGIN:VCALENDAR',
+        'BEGIN:VEVENT',
+        'UID:999@courses.fit.hcmus.edu.vn',
+        'SUMMARY:Lab 03 tới hạn',
+        'CATEGORIES:CSC10008',
+        'DTSTART:20261212T165500Z',
+        'DTEND:20261212T165500Z',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n'),
+      'https://courses.fit.hcmus.edu.vn',
+      'FIT_MOODLE',
+    );
+    await pipeline.ingestMany(icsItems);
+
+    const fitItems = repo.getFeedItems({ limit: 20 });
+    expect(fitItems).toHaveLength(1);
+    expect(fitItems[0].deadlineAt).toBe('2026-12-12T16:55:00.000Z');
+
+    // 4. Stale cleanup: DOM duplicate + expired purge + channel disconnect wipe
+    repo.upsertItem({
+      externalId: 'fit_moodle-web-dom-old',
+      source: 'FIT_MOODLE',
+      category: 'DEADLINE',
+      title: 'Old DOM Item',
+      rawContent: 'Old',
+      summary: 'Old',
+      publishedAt: '2025-01-01T00:00:00Z',
+      deadlineAt: '2025-01-02T23:55:00Z',
+      campus: 'ONLINE',
+      attachmentNames: [],
+      tags: [],
+      priorityScore: 80,
+      isRead: false,
+      isPinned: false,
+      isImportant: true,
+      summarizedBy: 'LOCAL_HEURISTIC',
+      contentHash: 'old-dom-1',
+    });
+    expect(repo.cleanupLegacyDuplicateItems()).toBe(1);
+    expect(repo.clearSourceData('FIT_MOODLE')).toBe(1);
+    expect(repo.countItems()).toBe(0);
   });
 });

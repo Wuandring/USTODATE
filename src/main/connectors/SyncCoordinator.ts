@@ -103,6 +103,15 @@ export class SyncCoordinator {
             const results = await this.pipeline.ingestMany(out.items);
             newlySaved = results.filter((r) => !r.shouldStop).length;
           }
+          if (
+            connector.isConfigured() &&
+            (connector.source === 'HCMUS_MOODLE' || connector.source === 'FIT_MOODLE')
+          ) {
+            this.repo.reconcileSourceItems(
+              connector.source,
+              out.items.map((i) => i.externalId),
+            );
+          }
           this.repo.saveConnectorStatus({
             source: connector.source,
             label: connector.label,

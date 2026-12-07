@@ -253,6 +253,7 @@ export interface AppSettings {
   moodleSessionConnected?: boolean;
   hasGeneralMoodleToken?: boolean;
   enableFitMoodle?: boolean;
+  fitMoodleUrl?: string;
   fitMoodleIcsUrl?: string;
   fitMoodleSessionConnected?: boolean;
   outlookSessionConnected?: boolean;

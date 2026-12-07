@@ -494,14 +494,20 @@ export const App: React.FC = () => {
                 await refreshAll();
                 return res;
               }}
-              onSyncAll={async () => {
-                const st = await bridge.triggerSyncAll();
-                setSyncStatus(st);
-                await refreshAll();
-              }}
               onOpenUrl={(url) => void bridge.openExternalUrl(url)}
               onTestGeneralMoodle={() => bridge.testGeneralMoodleConnection()}
               onTestFitMoodle={() => bridge.testFitMoodleConnection()}
+              onDisconnectChannel={async (channel) => {
+                const res = await bridge.disconnectChannel(channel);
+                setSettings(res.settings);
+                await refreshAll();
+                return res;
+              }}
+              onClearCachedItems={async (mode) => {
+                const res = await bridge.clearCachedItems(mode);
+                await refreshAll();
+                return res;
+              }}
               onRevealExtensionFolder={() => bridge.revealExtensionFolder()}
             />
           )}

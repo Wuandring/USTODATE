@@ -124,4 +124,17 @@ export class SecureCredentialStore {
     const val = this.getSecret(key);
     return Boolean(val && val.length > 0);
   }
+
+  deleteSecrets(keys: SecretKeyName[]): void {
+    let changed = false;
+    for (const k of keys) {
+      if (k in this.cache) {
+        delete this.cache[k];
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.saveToDisk();
+    }
+  }
 }

@@ -35,6 +35,10 @@ const api: UstodateBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.TEST_GENERAL_MOODLE),
   testFitMoodleConnection: () =>
     ipcRenderer.invoke(IPC_CHANNELS.TEST_FIT_MOODLE),
+  disconnectChannel: (channel) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISCONNECT_CHANNEL, channel),
+  clearCachedItems: (mode) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CLEAR_CACHED_ITEMS, mode),
   revealExtensionFolder: () =>
     ipcRenderer.invoke(IPC_CHANNELS.REVEAL_EXTENSION_FOLDER),
   upsertScheduleOverride: (ovr) =>

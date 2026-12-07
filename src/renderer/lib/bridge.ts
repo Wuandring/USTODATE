@@ -354,6 +354,49 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       };
     },
 
+    async disconnectChannel(channel) {
+      if (channel === 'HCMUS_MOODLE') {
+        settings = {
+          ...settings,
+          moodleSessionConnected: false,
+          generalMoodleIcsUrl: undefined,
+          hasGeneralMoodleToken: false,
+        };
+      } else if (channel === 'FIT_MOODLE') {
+        settings = {
+          ...settings,
+          fitMoodleSessionConnected: false,
+          fitMoodleIcsUrl: undefined,
+          hasMoodleToken: false,
+          enableFitMoodle: false,
+        };
+      } else if (channel === 'OUTLOOK') {
+        settings = { ...settings, outlookSessionConnected: false };
+      } else if (channel === 'HCMUS_PORTAL') {
+        settings = { ...settings, portalSessionConnected: false };
+      }
+      const before = items.length;
+      items = items.filter((i) => i.source !== channel);
+      notify();
+      return { ok: true, removedCount: before - items.length, settings };
+    },
+
+    async clearCachedItems(mode) {
+      const before = items.length;
+      if (mode === 'ALL_SYNCED') {
+        items = items.filter((i) => i.isPinned);
+      } else {
+        const nowMs = Date.now();
+        items = items.filter((i) => {
+          if (i.isPinned) return true;
+          const t = i.deadlineAt ?? i.eventStartAt;
+          return !t || new Date(t).getTime() >= nowMs;
+        });
+      }
+      notify();
+      return { removedCount: before - items.length };
+    },
+
     async revealExtensionFolder() {
       // No-op in standalone browser preview
     },

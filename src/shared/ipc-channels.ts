@@ -18,6 +18,8 @@ export const IPC_CHANNELS = {
   OPEN_EXTERNAL_URL: 'ustodate:open-external-url',
   TEST_GENERAL_MOODLE: 'ustodate:test-general-moodle',
   TEST_FIT_MOODLE: 'ustodate:test-fit-moodle',
+  DISCONNECT_CHANNEL: 'ustodate:disconnect-channel',
+  CLEAR_CACHED_ITEMS: 'ustodate:clear-cached-items',
   REVEAL_EXTENSION_FOLDER: 'ustodate:reveal-extension-folder',
   UPSERT_SCHEDULE_OVERRIDE: 'ustodate:upsert-schedule-override',
   DELETE_SCHEDULE_OVERRIDE: 'ustodate:delete-schedule-override',

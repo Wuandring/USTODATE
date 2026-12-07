@@ -23,12 +23,14 @@ import type {
   ScheduleOverrideItem,
   SearchFilterOptions,
   SearchHit,
+  SourceType,
   StickerType,
   TranscriptOverview,
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
 import { calculateTranscriptOverview } from '../connectors/GpaCalculator';
+import { cleanMoodleTitle } from '../connectors/moodleEventUtils';
 import type { DatabaseManager } from './DatabaseManager';
 import { DEFAULT_FILTER_RULE } from './FilterSpecification';
 import {
@@ -145,7 +147,31 @@ export class AcademicRepository {
     },
   ): UnifiedAcademicItem {
     const now = new Date().toISOString();
-    const existing = this.getItemBySourceExternalId(item.source, item.externalId);
+    let existing = this.getItemBySourceExternalId(item.source, item.externalId);
+    let resolvedExternalId = item.externalId;
+
+    // Fallback deduplication for Moodle items that came from different endpoints (.ics / REST / extension)
+    if (
+      !existing &&
+      (item.source === 'HCMUS_MOODLE' || item.source === 'FIT_MOODLE')
+    ) {
+      const targetClean = cleanMoodleTitle(item.title).toLowerCase();
+      const targetCourse = (item.courseCode ?? '').trim().toUpperCase();
+      const candidates = this.dbManager.db
+        .prepare('SELECT * FROM academic_items WHERE source = ?')
+        .all(item.source)
+        .map((r) => this.rowToItem(r));
+      const matched = candidates.find(
+        (c) =>
+          (c.courseCode ?? '').trim().toUpperCase() === targetCourse &&
+          cleanMoodleTitle(c.title).toLowerCase() === targetClean,
+      );
+      if (matched) {
+        existing = matched;
+        resolvedExternalId = matched.externalId;
+      }
+    }
+
     const id = existing?.id ?? item.id ?? randomUUID();
     const createdAt = existing?.createdAt ?? now;
 
@@ -191,7 +217,7 @@ export class AcademicRepository {
       )
       .run(
         id,
-        item.externalId,
+        resolvedExternalId,
         item.source,
         item.category,
         item.title,
@@ -944,6 +970,121 @@ export class AcademicRepository {
     this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE is_demo = 1').run();
     this.dbManager.db.prepare('DELETE FROM course_grades WHERE is_demo = 1').run();
     this.dbManager.db.prepare('DELETE FROM schedule_overrides WHERE is_demo = 1').run();
+  }
+
+  private deleteItemsByIds(ids: string[]): number {
+    if (ids.length === 0) return 0;
+    const placeholders = ids.map(() => '?').join(', ');
+    this.dbManager.db
+      .prepare(`DELETE FROM academic_items_fts WHERE item_id IN (${placeholders})`)
+      .run(...ids);
+    const res = this.dbManager.db
+      .prepare(`DELETE FROM academic_items WHERE id IN (${placeholders})`)
+      .run(...ids);
+    return Number(res.changes ?? ids.length);
+  }
+
+  /**
+   * Prunes stale unpinned non-demo items for a snapshot-based source (Moodle)
+   * that are no longer present in the latest synced snapshot.
+   */
+  reconcileSourceItems(source: SourceType, activeExternalIds: string[]): number {
+    const rows = this.dbManager.db
+      .prepare(
+        'SELECT id, external_id FROM academic_items WHERE source = ? AND is_demo = 0 AND is_pinned = 0',
+      )
+      .all(source);
+    const activeSet = new Set(activeExternalIds);
+    const staleIds = rows
+      .filter((r) => !activeSet.has(String(r.external_id)))
+      .map((r) => String(r.id));
+    return this.deleteItemsByIds(staleIds);
+  }
+
+  /**
+   * Removes all data originating from a disconnected source channel.
+   */
+  clearSourceData(source: SourceType): number {
+    const rows = this.dbManager.db
+      .prepare('SELECT id FROM academic_items WHERE source = ? AND is_demo = 0')
+      .all(source);
+    let removed = this.deleteItemsByIds(rows.map((r) => String(r.id)));
+    this.dbManager.db.prepare('DELETE FROM sync_logs WHERE source = ?').run(source);
+
+    if (source === 'HCMUS_PORTAL') {
+      const c1 = this.dbManager.db.prepare('DELETE FROM weekly_classes WHERE is_demo = 0').run();
+      const c2 = this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE is_demo = 0').run();
+      const c3 = this.dbManager.db.prepare('DELETE FROM course_grades WHERE is_demo = 0').run();
+      const c4 = this.dbManager.db.prepare('DELETE FROM schedule_overrides WHERE is_demo = 0').run();
+      removed +=
+        Number(c1.changes ?? 0) +
+        Number(c2.changes ?? 0) +
+        Number(c3.changes ?? 0) +
+        Number(c4.changes ?? 0);
+    }
+    return removed;
+  }
+
+  /**
+   * Deletes expired or all non-pinned synced items so old clutter never accumulates.
+   */
+  purgeCachedItems(mode: 'EXPIRED_ONLY' | 'ALL_SYNCED'): number {
+    if (mode === 'ALL_SYNCED') {
+      const rows = this.dbManager.db
+        .prepare('SELECT id FROM academic_items WHERE is_demo = 0 AND is_pinned = 0')
+        .all();
+      return this.deleteItemsByIds(rows.map((r) => String(r.id)));
+    }
+
+    const todayKey = getTodayLocalKey();
+    const rows = this.dbManager.db
+      .prepare('SELECT id, deadline_at, event_start_at FROM academic_items WHERE is_demo = 0 AND is_pinned = 0')
+      .all();
+    const expiredIds: string[] = [];
+    for (const r of rows) {
+      const iso = r.deadline_at
+        ? String(r.deadline_at)
+        : r.event_start_at
+          ? String(r.event_start_at)
+          : null;
+      if (!iso) continue;
+      if (toLocalDateKey(iso) < todayKey) {
+        expiredIds.push(String(r.id));
+      }
+    }
+    return this.deleteItemsByIds(expiredIds);
+  }
+
+  /**
+   * One-time migration cleanup for legacy fake DOM items & duplicate Moodle entries.
+   */
+  cleanupLegacyDuplicateItems(): number {
+    const domRows = this.dbManager.db
+      .prepare("SELECT id FROM academic_items WHERE external_id LIKE '%-web-dom-%' AND is_pinned = 0")
+      .all();
+    let removed = this.deleteItemsByIds(domRows.map((r) => String(r.id)));
+
+    const allRows = this.dbManager.db
+      .prepare(
+        `SELECT * FROM academic_items
+         WHERE is_demo = 0 AND source IN ('HCMUS_MOODLE', 'FIT_MOODLE')
+         ORDER BY is_pinned DESC, updated_at DESC`,
+      )
+      .all()
+      .map((r) => this.rowToItem(r));
+
+    const seenKeys = new Set<string>();
+    const dupIds: string[] = [];
+    for (const item of allRows) {
+      const key = `${item.source}|${(item.courseCode ?? '').trim().toUpperCase()}|${cleanMoodleTitle(item.title).toLowerCase()}`;
+      if (seenKeys.has(key)) {
+        if (!item.isPinned) dupIds.push(item.id);
+      } else {
+        seenKeys.add(key);
+      }
+    }
+    removed += this.deleteItemsByIds(dupIds);
+    return removed;
   }
 
   countItems(): number {

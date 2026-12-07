@@ -7,6 +7,12 @@ import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { SecureCredentialStore } from '../storage/SecureCredentialStore';
 import { HcmusMoodleAdapter } from './HcmusMoodleAdapter';
 import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
+import {
+  buildCanonicalMoodleExternalId,
+  cleanMoodleTitle,
+  isNonDeadlineMoodleEvent,
+  resolveMoodleDeadlineEpochSec,
+} from './moodleEventUtils';
 
 export interface FitMoodleAuthConfig {
   token?: string;
@@ -85,7 +91,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     getUsername: () => string | undefined,
     serverEntryPath?: string,
     isEnabled: () => boolean = () => true,
-    getExtras: () => { icsUrl?: string; sessionConnected?: boolean } = () => ({}),
+    getExtras: () => { baseUrl?: string; icsUrl?: string; sessionConnected?: boolean } = () => ({}),
   ): FitMoodleMcpAdapter {
     return new FitMoodleMcpAdapter(
       () => {
@@ -97,7 +103,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           password: store.getSecret('moodlePassword'),
           icsUrl: extras.icsUrl,
           sessionConnected: extras.sessionConnected,
-          baseUrl: 'https://courses.fit.hcmus.edu.vn',
+          baseUrl: extras.baseUrl ?? 'https://courses.fit.hcmus.edu.vn',
         };
       },
       serverEntryPath,
@@ -169,8 +175,13 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
   async openInteractiveFitMoodleWindow(
     pipeline: IngestionPipeline,
     onSessionSaved?: (connected: boolean, discoveredIcsUrl?: string) => void,
+    onReconcileIds?: (activeExternalIds: string[]) => void,
   ): Promise<{ ok: boolean; message: string; discoveredIcsUrl?: string }> {
-    return this.webDelegate.openInteractiveMoodleWindow(pipeline, onSessionSaved);
+    return this.webDelegate.openInteractiveMoodleWindow(
+      pipeline,
+      onSessionSaved,
+      onReconcileIds,
+    );
   }
 
   async testConnection(): Promise<{ ok: boolean; message: string }> {
@@ -311,7 +322,15 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
 
         for (const course of assignRes?.courses ?? []) {
           for (const a of course.assignments ?? []) {
-            const extId = `fit-assign-${a.id}`;
+            const cleanTitle = cleanMoodleTitle(a.name);
+            const sourceUrl = `${baseUrl}/mod/assign/view.php?id=${a.cmid}`;
+            const extId = buildCanonicalMoodleExternalId({
+              source: 'FIT_MOODLE',
+              url: sourceUrl,
+              courseCode: course.shortname,
+              cleanTitle,
+              fallbackId: a.id,
+            });
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
 
@@ -326,7 +345,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
             items.push({
               externalId: extId,
               source: 'FIT_MOODLE',
-              title: `[${course.shortname}] ${a.name}`,
+              title: `[${course.shortname}] ${cleanTitle}`,
               rawContent:
                 (a.intro ?? '')
                   .replace(/<[^>]+>/g, ' ')
@@ -335,7 +354,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
               courseCode: course.shortname,
               publishedAt: publishedIso,
               deadlineAt: deadlineIso,
-              sourceUrl: `${baseUrl}/mod/assign/view.php?id=${a.cmid}`,
+              sourceUrl,
               preDetectedCategory: 'DEADLINE',
               tags: ['Moodle Khoa CNTT', course.shortname],
             });
@@ -350,6 +369,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
             description?: string;
             timesort?: number;
             timestart?: number;
+            timeduration?: number;
             eventtype?: string;
             url?: string;
             course?: { fullname?: string; shortname?: string };
@@ -361,28 +381,34 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
         });
 
         for (const ev of eventsRes?.events ?? []) {
-          const evType = (ev.eventtype ?? '').toLowerCase();
-          if (evType === 'open' || evType === 'gradingdue') continue;
-          const ts = ev.timesort || ev.timestart;
+          if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
+          const ts = resolveMoodleDeadlineEpochSec(ev);
           if (!ts) continue;
-          const extId = `fit-ev-${ev.id}`;
+          const cleanTitle = cleanMoodleTitle(ev.name);
+          const shortname = ev.course?.shortname;
+          const extId = buildCanonicalMoodleExternalId({
+            source: 'FIT_MOODLE',
+            url: ev.url,
+            courseCode: shortname,
+            cleanTitle,
+            fallbackId: ev.id,
+          });
           if (seenIds.has(extId)) continue;
           seenIds.add(extId);
 
-          const iso = new Date(ts * 1000).toISOString();
-          const shortname = ev.course?.shortname;
+          const deadlineIso = new Date(ts * 1000).toISOString();
           items.push({
             externalId: extId,
             source: 'FIT_MOODLE',
-            title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
+            title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
             rawContent:
               (ev.description ?? '')
                 .replace(/<[^>]+>/g, ' ')
                 .replace(/\s+/g, ' ')
-                .trim() || ev.name,
+                .trim() || cleanTitle,
             courseCode: shortname,
-            publishedAt: iso,
-            deadlineAt: iso,
+            publishedAt: new Date().toISOString(),
+            deadlineAt: deadlineIso,
             sourceUrl: ev.url ?? baseUrl,
             preDetectedCategory: 'DEADLINE',
             tags: ['Moodle Khoa CNTT', ...(shortname ? [shortname] : [])],

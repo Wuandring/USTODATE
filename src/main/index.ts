@@ -1,4 +1,6 @@
-import { app, dialog, globalShortcut, ipcMain, shell } from 'electron';
+import { app, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
+import { existsSync, unlinkSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   DEFAULT_TRUSTED_FB_AUTHORS,
@@ -109,6 +111,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
           getCurrentSettings().fitMoodleIcsUrl,
       ),
     () => ({
+      baseUrl: getCurrentSettings().fitMoodleUrl ?? 'https://courses.fit.hcmus.edu.vn',
       icsUrl: getCurrentSettings().fitMoodleIcsUrl,
       sessionConnected: getCurrentSettings().fitMoodleSessionConnected,
     }),
@@ -228,8 +231,31 @@ app.whenReady().then(async () => {
   fbBridge = services.bridge;
   syncCoordinator = services.coordinator;
 
-  // Seed initial demo dataset if enabled & database is empty
+  // One-time cleanup of legacy fake DOM & duplicate rows, then seed demo if enabled
+  if (services.repo.getMetaFlag('dataCleanupVersion') !== 'v5') {
+    services.repo.cleanupLegacyDuplicateItems();
+    services.repo.setMetaFlag('dataCleanupVersion', 'v5');
+  }
   seedDemoDataIfEnabled(services.repo);
+
+  const emitDomainRefresh = () => {
+    const tr = services.repo.getTranscriptOverview();
+    services.eventBus.emit('TRANSCRIPT_UPDATED', {
+      gpa4: tr.gpa4,
+      gpa10: tr.gpa10,
+      creditsEarned: tr.totalCreditsEarned,
+    });
+  };
+
+  const disableDemoOnRealConnect = () => {
+    if (services.getCurrentSettings().useDemoData) {
+      services.repo.clearDemoData();
+      services.repo.saveSettings({
+        ...services.getCurrentSettings(),
+        useDemoData: false,
+      });
+    }
+  };
 
   // Start localhost extension receiver
   try {
@@ -343,6 +369,10 @@ app.whenReady().then(async () => {
       }
       if (payload.generalMoodleToken !== undefined) {
         services.vault.setSecret('generalMoodleToken', payload.generalMoodleToken);
+        if (payload.generalMoodleToken.trim()) disableDemoOnRealConnect();
+      }
+      if (payload.moodleToken !== undefined && payload.moodleToken.trim()) {
+        disableDemoOnRealConnect();
       }
       return services.getCurrentSettings();
     },
@@ -387,12 +417,12 @@ app.whenReady().then(async () => {
               ...(discoveredIcsUrl ? { generalMoodleIcsUrl: discoveredIcsUrl } : {}),
             });
           },
+          (activeIds) => {
+            services.repo.reconcileSourceItems('HCMUS_MOODLE', activeIds);
+          },
         );
-        services.eventBus.emit('TRANSCRIPT_UPDATED', {
-          gpa4: services.repo.getTranscriptOverview().gpa4,
-          gpa10: services.repo.getTranscriptOverview().gpa10,
-          creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
-        });
+        if (res.ok) disableDemoOnRealConnect();
+        emitDomainRefresh();
         return { ok: res.ok, message: res.message };
       }
       if (channel === 'FIT_MOODLE') {
@@ -406,26 +436,23 @@ app.whenReady().then(async () => {
               ...(discoveredIcsUrl ? { fitMoodleIcsUrl: discoveredIcsUrl } : {}),
             });
           },
+          (activeIds) => {
+            services.repo.reconcileSourceItems('FIT_MOODLE', activeIds);
+          },
         );
-        services.eventBus.emit('TRANSCRIPT_UPDATED', {
-          gpa4: services.repo.getTranscriptOverview().gpa4,
-          gpa10: services.repo.getTranscriptOverview().gpa10,
-          creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
-        });
+        if (res.ok) disableDemoOnRealConnect();
+        emitDomainRefresh();
         return { ok: res.ok, message: res.message };
       }
       if (channel === 'PORTAL') {
         const res = await services.portalAdapter.openInteractivePortalWindow(
           () => {
+            disableDemoOnRealConnect();
             services.repo.saveSettings({
               ...services.getCurrentSettings(),
               portalSessionConnected: true,
             });
-            services.eventBus.emit('TRANSCRIPT_UPDATED', {
-              gpa4: services.repo.getTranscriptOverview().gpa4,
-              gpa10: services.repo.getTranscriptOverview().gpa10,
-              creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
-            });
+            emitDomainRefresh();
           },
           services.pipeline,
         );
@@ -434,6 +461,7 @@ app.whenReady().then(async () => {
       const res = await services.outlookAdapter.openInteractiveOutlookWindow(
         (count) => {
           if (count > 0) {
+            disableDemoOnRealConnect();
             services.repo.saveSettings({
               ...services.getCurrentSettings(),
               outlookSessionConnected: true,
@@ -442,10 +470,12 @@ app.whenReady().then(async () => {
         },
       );
       if (res.ok) {
+        disableDemoOnRealConnect();
         services.repo.saveSettings({
           ...services.getCurrentSettings(),
           outlookSessionConnected: true,
         });
+        emitDomainRefresh();
       }
       return { ok: res.ok, message: res.message };
     },
@@ -486,6 +516,75 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(IPC_CHANNELS.TEST_FIT_MOODLE, () =>
     services.fitMoodle.testConnection(),
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.DISCONNECT_CHANNEL,
+    async (
+      _e,
+      channel: 'HCMUS_MOODLE' | 'FIT_MOODLE' | 'OUTLOOK' | 'HCMUS_PORTAL' | 'FB_GROUP',
+    ) => {
+      const partitionByChannel: Partial<Record<typeof channel, string>> = {
+        HCMUS_MOODLE: 'persist:hcmus-moodle',
+        FIT_MOODLE: 'persist:hcmus-moodle-fit',
+        OUTLOOK: 'persist:hcmus-outlook',
+        HCMUS_PORTAL: 'persist:hcmus-portal',
+      };
+      const partition = partitionByChannel[channel];
+      if (partition) {
+        await session.fromPartition(partition).clearStorageData().catch(() => {});
+      }
+
+      const cur = services.getCurrentSettings();
+      if (channel === 'HCMUS_MOODLE') {
+        services.vault.deleteSecrets(['generalMoodleToken']);
+        services.repo.saveSettings({
+          ...cur,
+          moodleSessionConnected: false,
+          generalMoodleIcsUrl: undefined,
+        });
+      } else if (channel === 'FIT_MOODLE') {
+        services.vault.deleteSecrets(['moodleToken', 'moodleCookie', 'moodlePassword']);
+        const mcpCredFile = join(homedir(), '.fit-hcmus-mcp', 'credentials.json');
+        if (existsSync(mcpCredFile)) {
+          try {
+            unlinkSync(mcpCredFile);
+          } catch {}
+        }
+        services.repo.saveSettings({
+          ...cur,
+          fitMoodleSessionConnected: false,
+          fitMoodleIcsUrl: undefined,
+          enableFitMoodle: false,
+        });
+      } else if (channel === 'OUTLOOK') {
+        services.repo.saveSettings({ ...cur, outlookSessionConnected: false });
+      } else if (channel === 'HCMUS_PORTAL') {
+        services.repo.saveSettings({ ...cur, portalSessionConnected: false });
+      } else if (channel === 'FB_GROUP') {
+        services.repo.saveSettings({
+          ...cur,
+          extensionPairToken: `ustodate-local-${EXTENSION_BRIDGE_PORT}`,
+        });
+      }
+
+      const removedCount = services.repo.clearSourceData(channel);
+      emitDomainRefresh();
+      return {
+        ok: true,
+        removedCount,
+        settings: services.getCurrentSettings(),
+      };
+    },
+  );
+
+  ipcMain.handle(
+    IPC_CHANNELS.CLEAR_CACHED_ITEMS,
+    (_e, mode: 'EXPIRED_ONLY' | 'ALL_SYNCED') => {
+      const removedCount = services.repo.purgeCachedItems(mode);
+      emitDomainRefresh();
+      return { removedCount };
+    },
   );
 
   ipcMain.handle(IPC_CHANNELS.REVEAL_EXTENSION_FOLDER, async () => {

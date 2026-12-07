@@ -2,6 +2,12 @@ import { createRequire } from 'node:module';
 import type { RawAcademicItem } from '../../shared/types';
 import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
+import {
+  buildCanonicalMoodleExternalId,
+  cleanMoodleTitle,
+  isNonDeadlineMoodleEvent,
+  resolveMoodleDeadlineEpochSec,
+} from './moodleEventUtils';
 
 const nodeRequire = createRequire(import.meta.url);
 
@@ -26,6 +32,8 @@ interface MoodleEventCandidate {
   description?: string;
   timesort?: number;
   timestart?: number;
+  timeduration?: number;
+  timemodified?: number;
   eventtype?: string;
   url?: string;
   course?: { fullname?: string; shortname?: string };
@@ -54,13 +62,6 @@ function unescapeIcsText(raw: string): string {
     .replace(/\\;/g, ';')
     .replace(/\\\\/g, '\\')
     .trim();
-}
-
-function isIgnoredMoodleEventType(eventtype?: string): boolean {
-  if (!eventtype) return false;
-  const t = eventtype.toLowerCase();
-  // 'open' = assignment submission opens; 'gradingdue' = instructor grading reminder
-  return t === 'open' || t === 'gradingdue';
 }
 
 function parseIcsDateTime(raw?: string): string | undefined {
@@ -123,29 +124,40 @@ export function parseMoodleIcsCalendar(
     if (!summaryRaw) continue;
 
     const uid = props.get('UID') || `ics-${summaryRaw.slice(0, 24)}`;
-    const summary = unescapeIcsText(summaryRaw);
-    const description = unescapeIcsText(props.get('DESCRIPTION') || summary);
+    const rawSummary = unescapeIcsText(summaryRaw);
+    if (isNonDeadlineMoodleEvent(undefined, rawSummary)) continue;
+
+    const cleanTitle = cleanMoodleTitle(rawSummary);
+    const description = unescapeIcsText(props.get('DESCRIPTION') || cleanTitle);
     const categories = unescapeIcsText(props.get('CATEGORIES') || '');
     const startIso = parseIcsDateTime(props.get('DTSTART'));
     const endIso = parseIcsDateTime(props.get('DTEND'));
     const deadlineIso = endIso ?? startIso;
     const url = props.get('URL') || baseUrl;
 
-    const codeMatch = `${categories} ${summary}`.match(
+    const codeMatch = `${categories} ${rawSummary}`.match(
       /\b([A-Z]{2,4}\d{4,6}[A-Z]?)\b/i,
     );
     const courseCode = codeMatch
       ? codeMatch[1].toUpperCase()
       : categories || undefined;
 
+    const externalId = buildCanonicalMoodleExternalId({
+      source,
+      url,
+      courseCode,
+      cleanTitle,
+      fallbackId: uid,
+    });
+
     items.push({
-      externalId: `moodle-ics-${uid}`,
+      externalId,
       source,
       title:
-        courseCode && !summary.toUpperCase().includes(courseCode)
-          ? `[${courseCode}] ${summary}`
-          : summary,
-      rawContent: description || summary,
+        courseCode && !cleanTitle.toUpperCase().includes(courseCode)
+          ? `[${courseCode}] ${cleanTitle}`
+          : cleanTitle,
+      rawContent: description || cleanTitle,
       courseCode,
       publishedAt: startIso ?? deadlineIso ?? new Date().toISOString(),
       deadlineAt: deadlineIso,
@@ -279,6 +291,24 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           let courses = [];
           let events = [];
 
+          // Normalize AJAX event URL (action.url / viewurl / url) and capture timeduration
+          const pushAjaxEvents = (list) => {
+            for (const ev of list) {
+              events.push({
+                id: ev.id,
+                name: ev.name,
+                description: ev.description,
+                timesort: ev.timesort,
+                timestart: ev.timestart,
+                timeduration: ev.timeduration,
+                timemodified: ev.timemodified,
+                eventtype: ev.eventtype,
+                url: (ev.action && ev.action.url) || ev.viewurl || ev.url || '',
+                course: ev.course
+              });
+            }
+          };
+
           try {
             const ajaxRes = await fetch('/lib/ajax/service.php?sesskey=' + encodeURIComponent(sesskey), {
               method: 'POST',
@@ -308,15 +338,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
                 courses = arr[0].data.courses;
               }
               if (arr?.[1]?.error === false && Array.isArray(arr[1]?.data?.events)) {
-                events.push(...arr[1].data.events);
+                pushAjaxEvents(arr[1].data.events);
               }
               if (arr?.[2]?.error === false && Array.isArray(arr[2]?.data?.events)) {
-                events.push(...arr[2].data.events);
+                pushAjaxEvents(arr[2].data.events);
               }
             }
           } catch {}
 
-          // Extract exact Unix timestamp from DOM event cards (never fabricate a fake date)
+          // Extract exact Unix timestamp + HH:mm from DOM ONLY when AJAX returned 0 events
           const parseDomRoot = (root) => {
             root.querySelectorAll('[data-region="event-list-item"], .eventlist .event, [data-type="event"]').forEach((el, idx) => {
               const link = el.querySelector('a[href*="/mod/"], a[href*="/course/view"]');
@@ -325,8 +355,25 @@ export class HcmusMoodleAdapter implements ISourceConnector {
               const timeLink = el.querySelector('a[href*="time="]');
               const timeMatch = timeLink ? timeLink.href.match(/[?&]time=(\\d{9,11})/) : null;
               const rawTimeAttr = el.querySelector('[data-timestamp]')?.getAttribute('data-timestamp');
-              const ts = rawTimeAttr ? Number(rawTimeAttr) : (timeMatch ? Number(timeMatch[1]) : 0);
+              let ts = rawTimeAttr ? Number(rawTimeAttr) : (timeMatch ? Number(timeMatch[1]) : 0);
               if (!ts || Number.isNaN(ts)) return;
+
+              // If DOM link only gave calendar-day midnight timestamp, overlay HH:mm clock time from card text
+              const cardText = (el.textContent || '').replace(/\\s+/g, ' ').trim();
+              if (!rawTimeAttr && timeMatch) {
+                const hhmmMatch = cardText.match(/\\b(\\d{1,2}):(\\d{2})(?:\\s*(AM|PM))?\\b/i);
+                if (hhmmMatch) {
+                  let hh = Number(hhmmMatch[1]);
+                  const mm = Number(hhmmMatch[2]);
+                  const ampm = hhmmMatch[3]?.toUpperCase();
+                  if (ampm === 'PM' && hh < 12) hh += 12;
+                  if (ampm === 'AM' && hh === 12) hh = 0;
+                  const dayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(ts * 1000));
+                  const parsedMs = Date.parse(dayYmd + 'T' + String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0') + ':00+07:00');
+                  if (!Number.isNaN(parsedMs)) ts = Math.floor(parsedMs / 1000);
+                }
+              }
+
               const evId = el.getAttribute('data-event-id') || ('dom-' + ts + '-' + idx);
               const evType = el.getAttribute('data-event-eventtype') || '';
               events.push({
@@ -334,15 +381,16 @@ export class HcmusMoodleAdapter implements ISourceConnector {
                 name,
                 eventtype: evType,
                 url: link ? link.href : '',
-                description: (el.textContent || '').replace(/\\s+/g, ' ').trim(),
+                description: cardText,
                 timesort: ts
               });
             });
           };
 
-          parseDomRoot(document);
+          if (events.length === 0) {
+            parseDomRoot(document);
+          }
 
-          // If AJAX returned zero events, also fetch /calendar/view.php?view=upcoming in same session
           if (events.length === 0) {
             try {
               const calRes = await fetch('/calendar/view.php?view=upcoming', { credentials: 'same-origin' });
@@ -380,23 +428,35 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       const tagPrefix = this.source === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle';
 
       for (const ev of payload.events ?? []) {
-        if (isIgnoredMoodleEventType(ev.eventtype)) continue;
-        const ts = ev.timesort || ev.timestart;
+        if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
+        const ts = resolveMoodleDeadlineEpochSec(ev);
         if (!ts || !ev.name) continue;
-        const extId = `${this.source.toLowerCase()}-web-${ev.id}`;
+
+        const cleanTitle = cleanMoodleTitle(ev.name);
+        const shortname = ev.course?.shortname;
+        const extId = buildCanonicalMoodleExternalId({
+          source: this.source,
+          url: ev.url,
+          courseCode: shortname,
+          cleanTitle,
+          fallbackId: ev.id,
+        });
         if (seen.has(extId)) continue;
         seen.add(extId);
 
-        const iso = new Date(ts * 1000).toISOString();
-        const shortname = ev.course?.shortname;
+        const deadlineIso = new Date(ts * 1000).toISOString();
+        const publishedIso = ev.timemodified
+          ? new Date(ev.timemodified * 1000).toISOString()
+          : new Date().toISOString();
+
         rawItems.push({
           externalId: extId,
           source: this.source,
-          title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
-          rawContent: stripHtmlTags(ev.description ?? '') || ev.name,
+          title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
+          rawContent: stripHtmlTags(ev.description ?? '') || cleanTitle,
           courseCode: shortname,
-          publishedAt: iso,
-          deadlineAt: iso,
+          publishedAt: publishedIso,
+          deadlineAt: deadlineIso,
           sourceUrl: ev.url || baseUrl,
           preDetectedCategory: 'DEADLINE',
           tags: [tagPrefix, ...(shortname ? [shortname] : [])],
@@ -417,6 +477,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
   async openInteractiveMoodleWindow(
     pipeline: IngestionPipeline,
     onSessionSaved?: (connected: boolean, discoveredIcsUrl?: string) => void,
+    onReconcileIds?: (activeExternalIds: string[]) => void,
   ): Promise<{ ok: boolean; message: string; discoveredIcsUrl?: string }> {
     const baseUrl = normalizeMoodleUrl(this.getConfig().baseUrl, this.source);
     const electron = nodeRequire('electron') as typeof import('electron');
@@ -455,6 +516,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           const ctx = await pipeline.ingest(raw);
           if (!ctx.shouldStop) totalSynced++;
         }
+        onReconcileIds?.(res.rawItems.map((i) => i.externalId));
 
         if (!win.isDestroyed()) {
           win.setTitle(
@@ -634,7 +696,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       if (assignData && !assignData.exception) {
         for (const course of assignData.courses ?? []) {
           for (const a of course.assignments ?? []) {
-            const extId = `${prefix}-assign-${a.id}`;
+            const cleanTitle = cleanMoodleTitle(a.name);
+            const sourceUrl = `${baseUrl}/mod/assign/view.php?id=${a.cmid}`;
+            const extId = buildCanonicalMoodleExternalId({
+              source: this.source,
+              url: sourceUrl,
+              courseCode: course.shortname,
+              cleanTitle,
+              fallbackId: a.id,
+            });
             if (seenIds.has(extId)) continue;
             seenIds.add(extId);
             const deadlineIso =
@@ -648,13 +718,13 @@ export class HcmusMoodleAdapter implements ISourceConnector {
             items.push({
               externalId: extId,
               source: this.source,
-              title: `[${course.shortname}] ${a.name}`,
+              title: `[${course.shortname}] ${cleanTitle}`,
               rawContent:
                 stripHtmlTags(a.intro ?? '') || `Bài tập môn ${course.fullname}`,
               courseCode: course.shortname,
               publishedAt: publishedIso,
               deadlineAt: deadlineIso,
-              sourceUrl: `${baseUrl}/mod/assign/view.php?id=${a.cmid}`,
+              sourceUrl,
               preDetectedCategory: 'DEADLINE',
               tags: [sourceTag, course.shortname],
             });
@@ -673,22 +743,29 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
       if (eventsData && !eventsData.exception) {
         for (const ev of eventsData.events ?? []) {
-          if (isIgnoredMoodleEventType(ev.eventtype)) continue;
-          const ts = ev.timesort || ev.timestart;
+          if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
+          const ts = resolveMoodleDeadlineEpochSec(ev);
           if (!ts) continue;
-          const extId = `${prefix}-ev-${ev.id}`;
+          const cleanTitle = cleanMoodleTitle(ev.name);
+          const shortname = ev.course?.shortname;
+          const extId = buildCanonicalMoodleExternalId({
+            source: this.source,
+            url: ev.url,
+            courseCode: shortname,
+            cleanTitle,
+            fallbackId: ev.id,
+          });
           if (seenIds.has(extId)) continue;
           seenIds.add(extId);
-          const iso = new Date(ts * 1000).toISOString();
-          const shortname = ev.course?.shortname;
+          const deadlineIso = new Date(ts * 1000).toISOString();
           items.push({
             externalId: extId,
             source: this.source,
-            title: shortname ? `[${shortname}] ${ev.name}` : ev.name,
-            rawContent: stripHtmlTags(ev.description ?? '') || ev.name,
+            title: shortname ? `[${shortname}] ${cleanTitle}` : cleanTitle,
+            rawContent: stripHtmlTags(ev.description ?? '') || cleanTitle,
             courseCode: shortname,
-            publishedAt: iso,
-            deadlineAt: iso,
+            publishedAt: new Date().toISOString(),
+            deadlineAt: deadlineIso,
             sourceUrl: ev.url ?? baseUrl,
             preDetectedCategory: 'DEADLINE',
             tags: [sourceTag, ...(shortname ? [shortname] : [])],

@@ -267,12 +267,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
       campusInfo.locationText,
     );
 
-    const deadlineAt =
-      input.item.deadlineAt ??
-      extractedDates.deadlineAt ??
-      (category === 'DEADLINE' || category === 'DRL' || category === 'HOC_PHI'
-        ? extractedDates.eventStartAt
-        : undefined);
+    const deadlineAt = input.item.deadlineAt ?? extractedDates.deadlineAt;
     // Do NOT attach a stray body date as an eventStartAt when Moodle/Portal already gave an authoritative deadline
     const eventStartAt =
       input.item.eventStartAt ??

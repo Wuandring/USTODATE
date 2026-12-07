@@ -186,9 +186,13 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
     dayCell.classes.length + dayCell.exams.length + entries.length;
 
   const entryItemIds = new Set(entries.map((e) => e.item.id));
-  const nearbyUpcoming = upcomingFocusItems
-    .filter((it) => !entryItemIds.has(it.id))
-    .slice(0, 2);
+  const nearbyUpcoming =
+    totalCount === 0
+      ? upcomingFocusItems
+          .slice(1) // index 0 is already displayed in the top urgent alert banner
+          .filter((it) => !entryItemIds.has(it.id))
+          .slice(0, 2)
+      : [];
 
   return (
     <section

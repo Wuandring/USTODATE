@@ -12,6 +12,12 @@ import {
   parsePortalTimetableHtml,
   parsePortalTuitionHtml,
 } from './HcmusPortalAdapter';
+import {
+  buildCanonicalMoodleExternalId,
+  cleanMoodleTitle,
+  isNonDeadlineMoodleEvent,
+  resolveMoodleDeadlineEpochSec,
+} from './moodleEventUtils';
 
 const FbPostPayloadSchema = z.object({
   externalId: z.string().min(1),
@@ -42,6 +48,7 @@ const MoodleEventsPayloadSchema = z.object({
       description: z.string().optional(),
       timesort: z.number().optional(),
       timestart: z.number().optional(),
+      timeduration: z.number().optional(),
       eventtype: z.string().optional(),
       url: z.string().optional(),
       courseShortname: z.string().optional(),
@@ -231,24 +238,31 @@ export class FbExtensionBridgeAdapter {
           let imported = 0;
 
           for (const ev of payload.events) {
-            const evType = (ev.eventtype ?? '').toLowerCase();
-            if (evType === 'open' || evType === 'gradingdue') continue;
-            const ts = ev.timesort || ev.timestart;
+            if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
+            const ts = resolveMoodleDeadlineEpochSec(ev);
             if (!ts) continue;
-            const iso = new Date(ts * 1000).toISOString();
+            const cleanTitle = cleanMoodleTitle(ev.name);
+            const extId = buildCanonicalMoodleExternalId({
+              source,
+              url: ev.url,
+              courseCode: ev.courseShortname,
+              cleanTitle,
+              fallbackId: ev.id,
+            });
+            const deadlineIso = new Date(ts * 1000).toISOString();
             const ctx = await this.pipeline.ingest({
-              externalId: `ext-moodle-${ev.id}`,
+              externalId: extId,
               source,
               title: ev.courseShortname
-                ? `[${ev.courseShortname}] ${ev.name}`
-                : ev.name,
-              rawContent: (ev.description ?? ev.name)
+                ? `[${ev.courseShortname}] ${cleanTitle}`
+                : cleanTitle,
+              rawContent: (ev.description ?? cleanTitle)
                 .replace(/<[^>]+>/g, ' ')
                 .replace(/\s+/g, ' ')
                 .trim(),
               courseCode: ev.courseShortname,
-              publishedAt: iso,
-              deadlineAt: iso,
+              publishedAt: new Date().toISOString(),
+              deadlineAt: deadlineIso,
               sourceUrl: ev.url ?? base,
               preDetectedCategory: 'DEADLINE',
               tags: [

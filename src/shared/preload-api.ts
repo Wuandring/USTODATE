@@ -50,6 +50,12 @@ export interface UstodateBridgeApi {
   openExternalUrl(url: string): Promise<void>;
   testGeneralMoodleConnection(): Promise<{ ok: boolean; message: string }>;
   testFitMoodleConnection(): Promise<{ ok: boolean; message: string }>;
+  disconnectChannel(
+    channel: 'HCMUS_MOODLE' | 'FIT_MOODLE' | 'OUTLOOK' | 'HCMUS_PORTAL' | 'FB_GROUP',
+  ): Promise<{ ok: boolean; removedCount: number; settings: AppSettings }>;
+  clearCachedItems(
+    mode: 'EXPIRED_ONLY' | 'ALL_SYNCED',
+  ): Promise<{ removedCount: number }>;
   revealExtensionFolder(): Promise<void>;
   upsertScheduleOverride(
     override: Omit<ScheduleOverrideItem, 'id'> & { id?: string },
