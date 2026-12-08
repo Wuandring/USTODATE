@@ -68,5 +68,5 @@ npm run build
 npm run smoke:hidden
 ```
 
-- Các hạng mục phát hành ngoài phạm vi máy Windows local (ký số EV Code Signing, đóng gói NSIS/macOS/Linux, đẩy Chrome Web Store, tích hợp Microsoft Entra ID / API chính thức phía trường, kiểm thử thực địa đa khoa) được tổng hợp chi tiết tại [HANDOFF.md](./HANDOFF.md).
+- Các gói công việc phát hành & mở rộng ngoài phạm vi dev Windows local (đóng gói/ký số Windows & macOS, đẩy Store cho Extension, kiểm thử thực địa đa khoa, xin API phía trường) được phân công rõ theo vai trò tại [NEW_TASK_PACKAGES.md](./NEW_TASK_PACKAGES.md).
 - Phát hành theo giấy phép [MIT](./LICENSE).
