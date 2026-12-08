@@ -2,88 +2,71 @@
   <img src="./resources/logo.svg" width="96" alt="Logo USTODATE" />
 </p>
 
-# USTODATE — Bàn học gọn gàng cho sinh viên ĐH Khoa học Tự nhiên (HCMUS)
+# USTODATE
 
-**USTODATE** là ứng dụng miễn phí chạy trên Windows dành cho sinh viên **tất cả các khoa** của Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM. Ứng dụng gom những thông báo dễ trôi nhất trong ngày — từ **Moodle Trường (`courses.hcmus.edu.vn`), email Outlook trường, lịch thi & học phí trên Portal, trang tin CTSV** đến **bài đăng trong các Group Facebook** — về chung một tờ lịch trực quan ngay trên màn hình.
-
-Ứng dụng tự thu gọn xuống khay hệ thống (góc dưới bên phải thanh Windows) để chạy nền rất nhẹ. Bạn chỉ cần bật máy là yên tâm làm việc khác; tới gần hạn nộp bài, đóng học phí hay đợt cộng điểm rèn luyện thì thông báo sẽ tự hiện lên nhắc đúng lúc.
+Ứng dụng desktop chạy trên Windows dành cho sinh viên **tất cả các khoa** của Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM (HCMUS). USTODATE gom hạn nộp Moodle, mail Outlook, lịch học – lịch thi – bảng điểm Portal, thông báo CTSV và bài đăng Group Facebook về một lịch chung trên máy, tự thu gọn xuống khay hệ thống (System Tray) và nhắc đúng lúc trước giờ nộp.
 
 ---
 
-## Những việc USTODATE làm giúp bạn
+## Tính năng hiện có
 
-1. **Nhắc kịp lúc, không bỏ lỡ việc quan trọng:**
-   - Tự giữ lại các thông báo về **điểm rèn luyện (ĐRL), chuyên đề, đóng học phí, đăng ký học phần, lịch thi, bài tập** và **thư từ giảng viên**.
-   - Với các bài đăng trong **Group Facebook**, ứng dụng phân biệt bài thông báo chính thức (kể cả khi cán bộ trường hay Đoàn - Hội đăng bằng nick cá nhân) và tự động bỏ qua bài hỏi đáp, tìm đồ để bảng tin luôn sạch sẽ.
-2. **Xem lịch trực quan theo ngày và cơ sở học:**
-   - Tách rõ hoạt động nào ở **CS1 (227 Nguyễn Văn Cừ)**, **CS2 (Linh Trung)** hay **Học trực tuyến**.
-   - Nếu cùng một ngày bạn vừa có tiết ở CS2 vừa có lịch thi hoặc chuyên đề ở CS1, lịch sẽ đánh dấu cảnh báo để bạn kịp sắp xếp di chuyển.
-   - Khi một sự kiện yêu cầu điền form trước ngày diễn ra, cả **ngày hết hạn điền form** lẫn **ngày diễn ra** đều hiện rõ trên lịch.
-3. **Tự cập nhật đổi phòng hoặc báo nghỉ đột xuất:**
-   - Khi nhận email giảng viên báo đổi phòng, nghỉ học hoặc học Online (tất cả mã môn các khoa như `MTH...`, `PHY...`, `CHE...`, `BIO...`, `CSC...`), lịch hôm đó tự cập nhật phòng mới hoặc gạch ngang nếu được nghỉ. Bạn cũng có thể bấm **Đổi phòng** hoặc **Báo nghỉ** trực tiếp trên thẻ môn học.
-4. **Đọc hộ email dài và file đính kèm:**
-   - Tự đọc và tóm tắt ngắn gọn nội dung trong file PDF, Word, Excel đính kèm, đồng thời lôi sẵn đường link form đăng ký (`forms.gle`, `hcmus.drl.vn`, Portal) ra nút bấm bên ngoài.
-   - Kéo thả trực tiếp bất kỳ tệp PDF/Word/Excel thông báo nào vào cửa sổ ứng dụng để xem tóm tắt nhanh và tự ghim lên lịch.
-5. **Tìm kiếm tiếng Việt không dấu cực nhanh (`Ctrl + Shift + U`):**
-   - Nhấn `Ctrl + Shift + U` ở bất kỳ đâu trên Windows, gõ ngắn gọn như `drl`, `chuyen de cs2`, `hoc phi`, `doi phong` hay tên thầy cô là tìm ra ngay.
+- **Lịch tháng + Quản lý việc theo ngày:** Xem tiết học theo cơ sở (**CS1 Nguyễn Văn Cừ**, **CS2 Linh Trung**, **Online**), cảnh báo khi cùng ngày phải di chuyển cả 2 cơ sở, đổi phòng/báo nghỉ trực tiếp trên từng tiết học và thêm việc hoặc hạn nộp cá nhân (`+ Thêm việc`).
+- **Moodle Trường & Moodle Khoa:** Hỗ trợ `courses.hcmus.edu.vn` và tùy chọn bật thêm Moodle riêng của Khoa (ví dụ `courses.fit.hcmus.edu.vn`), gộp trùng thông minh giữa phiên trình duyệt, `.ics` và Web Service API để không lặp deadline.
+- **Mail Outlook & Tài liệu đính kèm:** Tự lọc mail từ giảng viên/phòng ban, đọc nội dung từ `.pdf`, `.docx`, `.xlsx`, `.eml` (kéo thả trực tiếp vào cửa sổ app để đọc nhanh và ghim lên lịch), lọc bỏ bài hỏi đáp/spam trong Group Facebook.
+- **Học vụ (Thời khóa biểu, Lịch thi, Bảng điểm GPA):** Lấy dữ liệu từ Portal hoặc tự nhập/chỉnh sửa thủ công theo từng học kỳ; tự loại GDTC/GDQP khỏi mẫu số GPA và giữ điểm cao nhất đối với môn học cải thiện.
+- **Tìm kiếm nhanh & Sao lưu:** Nhấn `Ctrl + K` (hoặc `Ctrl + Shift + U` trên toàn hệ thống) để tìm tiếng Việt không dấu; xuất toàn bộ lịch ra `.ics` (Google/Apple Calendar) hoặc sao lưu `.json` trong tab **Cài đặt**.
 
 ---
 
-## Cách mở ứng dụng lần đầu
+## Cài đặt & Chạy lần đầu
 
-Chỉ cần chuẩn bị đúng 1 lần đầu tiên:
-
-1. Tải và cài **Node.js** bản LTS từ `nodejs.org`.
-2. Mở cửa sổ **PowerShell** tại thư mục `USTODATE` và chạy:
+1. Cài **Node.js** bản LTS (v22+) từ `nodejs.org`.
+2. Mở **PowerShell** trong thư mục `USTODATE` và chạy:
    ```powershell
    npm install
    npm run setup
    ```
-3. Mở ứng dụng lên bằng lệnh:
+3. Mở ứng dụng:
    ```powershell
    npm run dev
    ```
-   *(Hoặc chạy chế độ mở ẩn ở khay hệ thống: `.\node_modules\.bin\electron.cmd . --hidden`)*
+   Hoặc chạy bản build chạy ngầm ở khay hệ thống:
+   ```powershell
+   npm run build
+   .\node_modules\.bin\electron.cmd . --hidden
+   ```
 
-Lần đầu mở app, bạn sẽ thấy sẵn một bộ **dữ liệu ví dụ** để dễ hình dung cách lịch và thông báo hoạt động. Khi đã kết nối xong tài khoản thật của mình, bấm **Tắt dữ liệu ví dụ** ngay thanh trên cùng hoặc trong **Cài đặt**.
-
----
-
-## Cách kết nối các kênh thông tin của trường
-
-Mở tab **Cài đặt** trong ứng dụng, mọi bước đều có sẵn nút bấm đi kèm:
-
-1. **Moodle Trường / Khoa (`courses.hcmus.edu.vn` — tùy chọn, không cần Token):**
-   - Bấm **Đăng nhập Moodle** để đăng nhập trực tiếp giống Outlook/Portal. Nếu thầy cô không giao bài trên Moodle hoặc khóa học chưa mở trên `courses.hcmus.edu.vn`, bạn có thể bỏ qua bước này hoặc dán link **Xuất lịch (`.ics`)** trong mục *Nâng cao*.
-   - *(Tùy chọn cho sinh viên Khoa CNTT)*: Nếu học các môn trên `courses.fit.hcmus.edu.vn`, bạn có thể chọn nhanh **Moodle Khoa CNTT** hoặc đánh dấu mục *Dùng thêm Moodle riêng của Khoa CNTT* ngay bên dưới.
-2. **Mail Outlook trường (`@student.hcmus.edu.vn`):**
-   - Bấm **Đăng nhập Outlook**, cửa sổ đăng nhập Microsoft quen thuộc sẽ hiện ra (hỗ trợ xác nhận 2 bước qua điện thoại). Đăng nhập xong và để cửa sổ ở hộp thư đến vài giây để app đồng bộ thư mới.
-3. **Portal Sinh viên (Thời khóa biểu, Lịch thi, Học phí, Điểm & GPA):**
-   - Bấm **Đăng nhập Portal**, sau khi đăng nhập bạn mở lần lượt mục *Thời khóa biểu*, *Lịch thi* và *Kết quả học tập* để app lấy lịch và tự tính GPA hệ 4 lẫn hệ 10.
-4. **Group & Fanpage Facebook của trường / khoa:**
-   - Bấm **Mở thư mục tiện ích** trong Cài đặt để Windows mở thư mục `extension`.
-   - Mở trình duyệt Chrome hoặc Edge, vào `chrome://extensions`, bật **Developer mode**, bấm **Load unpacked** rồi chọn đúng thư mục `extension` vừa mở.
-   - Bấm biểu tượng USTODATE trên thanh trình duyệt, điền mã ghép nối giống với Cài đặt (mặc định `ustodate-local-47821`). Khi bạn tự lướt các Group đã theo dõi, bài thông báo mới sẽ tự gửi về app.
-5. **Tóm tắt bằng Gemini AI (không bắt buộc, miễn phí):**
-   - Ứng dụng vốn đã tự lọc và tóm tắt ngay trên máy bạn kể cả khi mất mạng. Nếu muốn tóm tắt mượt hơn cho văn bản dài, bấm **Tạo khóa miễn phí** lấy 1 mã từ Google AI Studio và dán vào Cài đặt.
+> Lần đầu mở ứng dụng, danh sách sẽ trống hoàn toàn để sẵn sàng nhận dữ liệu thật của bạn (hoặc bấm **Xem thử dữ liệu mẫu** nếu muốn xem trước giao diện mẫu).
 
 ---
 
-## Quyền riêng tư và an toàn tài khoản
+## Kết nối các kênh của trường
 
-- **Dữ liệu ở yên trên máy bạn:** Email, lịch học, bảng điểm, mật khẩu và token được lưu cục bộ trong SQLite và mã hóa bằng cơ chế bảo vệ sẵn có của Windows. Không gửi thông tin cá nhân lên máy chủ ngoài.
-- **An toàn cho tài khoản Facebook:** Tiện ích trình duyệt chỉ đọc bài viết hiển thị khi bạn đang mở Group trên trình duyệt thật, không tự động đăng nhập ngầm hay quét liên tục.
+Mở tab **Cài đặt**:
+
+1. **Moodle (`courses.hcmus.edu.vn` & tùy chọn Moodle Khoa):** Bấm **Đăng nhập Moodle Trường** (không cần token) hoặc dán link Xuất lịch `.ics` trong mục *Nâng cao*. Sinh viên khoa có Moodle riêng (như CNTT) tích thêm *Dùng thêm Moodle riêng của Khoa*.
+2. **Outlook (`@student.hcmus.edu.vn`):** Bấm **Đăng nhập Outlook**, hoàn tất xác thực 2 bước Microsoft và chờ hộp thư tải xong vài giây.
+3. **Portal Sinh viên:** Bấm **Đăng nhập Portal**, mở lần lượt *Thời khóa biểu*, *Lịch thi* và *Bảng điểm* để đồng bộ về tab **Học vụ**.
+4. **Chrome/Edge Extension (Group Facebook & Đẩy nhanh Portal/Moodle):** Bấm **Mở thư mục tiện ích**, vào `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** trỏ tới thư mục `extension/`, sau đó nhập mã ghép nối từ app (mặc định `ustodate-local-47821`).
+5. **Tóm tắt dài với Gemini AI (tùy chọn):** Mặc định app tự tóm tắt cục bộ không cần mạng. Có thể dán API key miễn phí từ Google AI Studio nếu muốn tóm tắt văn bản dài chi tiết hơn.
 
 ---
 
-## Góc kỹ thuật (dành cho đóng góp mã nguồn)
+## Quyền riêng tư
 
-- **Kiến trúc:** Electron + React 19 + TypeScript + Tailwind CSS v4 + SQLite tích hợp sẵn (`node:sqlite` FTS5) + `unpdf` / `mammoth` / `xlsx` (thuần JavaScript, không cần C++ build tools) + tiện ích Chrome Manifest V3.
-- **Kiểm tra trước khi đẩy lên GitHub:**
-  ```powershell
-  npm run typecheck
-  npm test
-  npm run build
-  npm run smoke:hidden
-  ```
-- **Giấy phép:** Phát hành theo giấy phép [MIT](./LICENSE).
+- Dữ liệu lịch học, thông báo và bảng điểm lưu cục bộ trong SQLite (`node:sqlite`) trên máy cá nhân; token và cookie được mã hóa bằng cơ chế bảo vệ của hệ điều hành (`safeStorage`/DPAPI).
+- Tiện ích Chrome/Edge chỉ đọc bài viết khi bạn tự mở Group trên trình duyệt và gửi về `127.0.0.1:47821` trên máy của bạn.
+
+---
+
+## Lệnh kiểm tra & Tài liệu bàn giao
+
+```powershell
+npm run typecheck
+npm test
+npm run build
+npm run smoke:hidden
+```
+
+- Các hạng mục phát hành ngoài phạm vi máy Windows local (ký số EV Code Signing, đóng gói NSIS/macOS/Linux, đẩy Chrome Web Store, tích hợp Microsoft Entra ID / API chính thức phía trường, kiểm thử thực địa đa khoa) được tổng hợp chi tiết tại [HANDOFF.md](./HANDOFF.md).
+- Phát hành theo giấy phép [MIT](./LICENSE).

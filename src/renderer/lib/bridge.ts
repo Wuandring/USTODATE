@@ -5,18 +5,26 @@ import {
   DEFAULT_PINNED_FB_GROUPS,
   DEFAULT_TRUSTED_FB_AUTHORS,
   EXTENSION_BRIDGE_PORT,
+  HCMUS_PERIOD_SCHEDULE,
   SMART_SEARCH_SYNONYMS,
 } from '../../shared/hcmus-constants';
-import type { UstodateBridgeApi } from '../../shared/preload-api';
+import type {
+  ManualCourseGradeInput,
+  ManualItemInput,
+  UstodateBridgeApi,
+} from '../../shared/preload-api';
 import type {
   AppSettings,
   CalendarClassInstance,
   CalendarDayCell,
   CalendarItemEntry,
   CampusCode,
+  CourseGradeItem,
+  ExamScheduleItem,
   ItemCategory,
   ScheduleOverrideItem,
   SearchHit,
+  SemesterGpa,
   StickerType,
   SyncStatusOverview,
   TranscriptOverview,
@@ -40,6 +48,90 @@ function stripVi(s: string): string {
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+function convertFallbackScore10(score10: number): {
+  score4: number;
+  letterGrade: string;
+} {
+  if (score10 >= 9.0) return { score4: 4.0, letterGrade: 'A+' };
+  if (score10 >= 8.5) return { score4: 4.0, letterGrade: 'A' };
+  if (score10 >= 8.0) return { score4: 3.5, letterGrade: 'B+' };
+  if (score10 >= 7.0) return { score4: 3.0, letterGrade: 'B' };
+  if (score10 >= 6.5) return { score4: 2.5, letterGrade: 'C+' };
+  if (score10 >= 5.5) return { score4: 2.0, letterGrade: 'C' };
+  if (score10 >= 5.0) return { score4: 1.5, letterGrade: 'D+' };
+  if (score10 >= 4.0) return { score4: 1.0, letterGrade: 'D' };
+  return { score4: 0.0, letterGrade: 'F' };
+}
+
+function isFallbackNonGpa(code: string, name: string): {
+  excluded: boolean;
+  reason?: string;
+} {
+  const c = code.trim().toUpperCase();
+  const n = stripVi(name);
+  if (/^(PE|GDTC|DEF|GDQP)/.test(c) || n.includes('the duc') || n.includes('quoc phong')) {
+    return { excluded: true, reason: 'GDTC / GDQP không tính vào GPA' };
+  }
+  return { excluded: false };
+}
+
+function computeFallbackTranscript(courses: CourseGradeItem[]): TranscriptOverview {
+  const gpaCourses = courses.filter((c) => !c.excludedFromGpa);
+  const bestByCode = new Map<string, CourseGradeItem>();
+  for (const c of gpaCourses) {
+    const prev = bestByCode.get(c.courseCode);
+    if (!prev || c.score10 > prev.score10) bestByCode.set(c.courseCode, c);
+  }
+  const counted = Array.from(bestByCode.values());
+  let w10 = 0;
+  let w4 = 0;
+  let cr = 0;
+  let earned = 0;
+  for (const c of counted) {
+    cr += c.credits;
+    w10 += c.score10 * c.credits;
+    w4 += c.score4 * c.credits;
+    if (c.score10 >= 5.0) earned += c.credits;
+  }
+
+  const bySem = new Map<string, CourseGradeItem[]>();
+  for (const c of gpaCourses) {
+    const arr = bySem.get(c.semester) ?? [];
+    arr.push(c);
+    bySem.set(c.semester, arr);
+  }
+  const semesterSummaries: SemesterGpa[] = Array.from(bySem.entries()).map(
+    ([semester, list]) => {
+      let s10 = 0;
+      let s4 = 0;
+      let scr = 0;
+      let searn = 0;
+      for (const c of list) {
+        scr += c.credits;
+        s10 += c.score10 * c.credits;
+        s4 += c.score4 * c.credits;
+        if (c.score10 >= 5.0) searn += c.credits;
+      }
+      return {
+        semester,
+        gpa10: scr > 0 ? Number((s10 / scr).toFixed(2)) : 0,
+        gpa4: scr > 0 ? Number((s4 / scr).toFixed(2)) : 0,
+        creditsAttempted: scr,
+        creditsEarned: searn,
+      };
+    },
+  );
+
+  return {
+    gpa10: cr > 0 ? Number((w10 / cr).toFixed(2)) : 0,
+    gpa4: cr > 0 ? Number((w4 / cr).toFixed(2)) : 0,
+    totalCreditsEarned: earned,
+    totalCreditsAttempted: cr,
+    semesterSummaries,
+    courses,
+  };
 }
 
 function createBrowserFallbackBridge(): UstodateBridgeApi {
@@ -78,12 +170,43 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
   };
 
   let overrides: ScheduleOverrideItem[] = demo.overrides.map((o) => ({ ...o }));
-  let items: UnifiedAcademicItem[] = demo.items.map((it, idx) => ({
+  let demoItems: UnifiedAcademicItem[] = demo.items.map((it, idx) => ({
     ...it,
     id: `demo-item-${idx + 1}`,
     createdAt: it.publishedAt,
     updatedAt: it.publishedAt,
   }));
+  let manualItems: UnifiedAcademicItem[] = [];
+  let manualClasses: WeeklyClassSession[] = [];
+  let deletedDemoClassIds = new Set<string>();
+  let manualExams: ExamScheduleItem[] = [];
+  let deletedDemoExamIds = new Set<string>();
+  let manualGrades: CourseGradeItem[] = [];
+  let deletedDemoGradeIds = new Set<string>();
+
+  const getActiveItems = () =>
+    demoEnabled ? [...manualItems, ...demoItems] : [...manualItems];
+  const getActiveClasses = () =>
+    demoEnabled
+      ? [
+          ...demo.classes.filter((c) => !deletedDemoClassIds.has(c.id)),
+          ...manualClasses,
+        ]
+      : [...manualClasses];
+  const getActiveExams = () =>
+    demoEnabled
+      ? [
+          ...demo.exams.filter((ex) => !deletedDemoExamIds.has(ex.id)),
+          ...manualExams,
+        ]
+      : [...manualExams];
+  const getActiveGrades = () =>
+    demoEnabled
+      ? [
+          ...demo.grades.filter((g) => !deletedDemoGradeIds.has(g.id)),
+          ...manualGrades,
+        ]
+      : [...manualGrades];
 
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((cb) => cb());
@@ -99,10 +222,12 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
   return {
     async getMonthCalendar(year, month1Based): Promise<CalendarDayCell[]> {
-      const activeItems = demoEnabled ? items : [];
-      const activeClasses = demoEnabled ? demo.classes : [];
-      const activeExams = demoEnabled ? demo.exams : [];
-      const activeOverrides = demoEnabled ? overrides : [];
+      const activeItems = getActiveItems();
+      const activeClasses = getActiveClasses();
+      const activeExams = getActiveExams();
+      const activeOverrides = demoEnabled
+        ? overrides
+        : overrides.filter((o) => !o.id.startsWith('demo-'));
 
       const firstDay = new Date(year, month1Based - 1, 1);
       const startOffset = (firstDay.getDay() + 6) % 7;
@@ -209,7 +334,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     },
 
     async searchItems(options): Promise<SearchHit[]> {
-      const list = demoEnabled ? items : [];
+      const list = getActiveItems();
       const q = stripVi(options.query.trim());
       if (!q) {
         return list.map((item, idx) => ({ item, rank: idx, matchedTerms: [] }));
@@ -230,7 +355,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     },
 
     async getFeedItems(opts) {
-      let list = demoEnabled ? [...items] : [];
+      let list = getActiveItems();
       if (opts?.categories?.length) {
         list = list.filter((i) => opts.categories!.includes(i.category));
       }
@@ -241,36 +366,32 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     },
 
     async markItemRead(id, isRead) {
-      items = items.map((i) => (i.id === id ? { ...i, isRead } : i));
+      demoItems = demoItems.map((i) => (i.id === id ? { ...i, isRead } : i));
+      manualItems = manualItems.map((i) => (i.id === id ? { ...i, isRead } : i));
       notify();
     },
 
     async toggleItemPin(id) {
-      items = items.map((i) => (i.id === id ? { ...i, isPinned: !i.isPinned } : i));
+      demoItems = demoItems.map((i) =>
+        i.id === id ? { ...i, isPinned: !i.isPinned } : i,
+      );
+      manualItems = manualItems.map((i) =>
+        i.id === id ? { ...i, isPinned: !i.isPinned } : i,
+      );
       notify();
-      return items.find((i) => i.id === id);
+      return getActiveItems().find((i) => i.id === id);
     },
 
     async getTranscript(): Promise<TranscriptOverview> {
-      return {
-        gpa10: 8.67,
-        gpa4: 3.9,
-        totalCreditsEarned: 17,
-        totalCreditsAttempted: 17,
-        semesterSummaries: [
-          { semester: 'HK2 2025-2026', gpa10: 8.76, gpa4: 4.0, creditsAttempted: 10, creditsEarned: 10 },
-          { semester: 'HK1 2025-2026', gpa10: 8.47, gpa4: 3.79, creditsAttempted: 7, creditsEarned: 7 },
-        ],
-        courses: demoEnabled ? demo.grades : [],
-      };
+      return computeFallbackTranscript(getActiveGrades());
     },
 
     async getWeeklySchedule() {
-      return demoEnabled ? demo.classes : [];
+      return getActiveClasses();
     },
 
     async getExamSchedules() {
-      return demoEnabled ? demo.exams : [];
+      return getActiveExams();
     },
 
     async getSettings() {
@@ -375,26 +496,26 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
       } else if (channel === 'HCMUS_PORTAL') {
         settings = { ...settings, portalSessionConnected: false };
       }
-      const before = items.length;
-      items = items.filter((i) => i.source !== channel);
+      const before = demoItems.length + manualItems.length;
+      demoItems = demoItems.filter((i) => i.source !== channel);
+      manualItems = manualItems.filter((i) => i.source !== channel);
+      const after = demoItems.length + manualItems.length;
       notify();
-      return { ok: true, removedCount: before - items.length, settings };
+      return { ok: true, removedCount: before - after, settings };
     },
 
     async clearCachedItems(mode) {
-      const before = items.length;
-      if (mode === 'ALL_SYNCED') {
-        items = items.filter((i) => i.isPinned);
-      } else {
-        const nowMs = Date.now();
-        items = items.filter((i) => {
-          if (i.isPinned) return true;
-          const t = i.deadlineAt ?? i.eventStartAt;
-          return !t || new Date(t).getTime() >= nowMs;
-        });
-      }
+      const before = demoItems.length + manualItems.length;
+      const keep = (i: UnifiedAcademicItem) => {
+        if (mode === 'ALL_SYNCED') return i.isPinned;
+        if (i.isPinned) return true;
+        const t = i.deadlineAt ?? i.eventStartAt;
+        return !t || new Date(t).getTime() >= Date.now();
+      };
+      demoItems = demoItems.filter(keep);
+      manualItems = manualItems.filter(keep);
       notify();
-      return { removedCount: before - items.length };
+      return { removedCount: before - (demoItems.length + manualItems.length) };
     },
 
     async revealExtensionFolder() {
@@ -414,6 +535,156 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     async deleteScheduleOverride(id) {
       overrides = overrides.filter((o) => o.id !== id);
       notify();
+    },
+
+    async createManualItem(input: ManualItemInput) {
+      const timeStr =
+        input.time && /^\d{1,2}:\d{2}$/.test(input.time.trim())
+          ? input.time.trim().padStart(5, '0')
+          : input.category === 'DEADLINE' || input.category === 'HOC_PHI'
+            ? '23:59'
+            : '08:00';
+      const targetIso = `${input.date}T${timeStr}:00+07:00`;
+      const isDeadline = input.category === 'DEADLINE' || input.category === 'HOC_PHI';
+      const nowIso = new Date().toISOString();
+      const id = `manual-item-${Date.now()}`;
+      const courseCode = input.courseCode?.trim().toUpperCase() || undefined;
+      const cleanTitle = input.title.trim();
+      const saved: UnifiedAcademicItem = {
+        id,
+        externalId: id,
+        source: 'MANUAL',
+        category: input.category,
+        title:
+          courseCode && !cleanTitle.toUpperCase().includes(courseCode)
+            ? `[${courseCode}] ${cleanTitle}`
+            : cleanTitle,
+        rawContent: input.note?.trim() || cleanTitle,
+        summary: input.note?.trim() || cleanTitle,
+        courseCode,
+        publishedAt: nowIso,
+        deadlineAt: isDeadline ? targetIso : undefined,
+        eventStartAt: isDeadline ? undefined : targetIso,
+        campus: input.campus,
+        locationText: input.locationText?.trim() || undefined,
+        registrationUrl: input.registrationUrl?.trim() || undefined,
+        attachmentNames: [],
+        tags: ['Tự thêm'],
+        priorityScore: 90,
+        isRead: false,
+        isPinned: false,
+        isImportant: true,
+        summarizedBy: 'LOCAL_HEURISTIC',
+        contentHash: id,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      manualItems = [saved, ...manualItems];
+      notify();
+      return saved;
+    },
+
+    async deleteItem(id) {
+      demoItems = demoItems.filter((i) => i.id !== id);
+      manualItems = manualItems.filter((i) => i.id !== id);
+      notify();
+    },
+
+    async markAllItemsRead() {
+      let changed = 0;
+      demoItems = demoItems.map((i) => {
+        if (!i.isRead) {
+          changed++;
+          return { ...i, isRead: true };
+        }
+        return i;
+      });
+      manualItems = manualItems.map((i) => {
+        if (!i.isRead) {
+          changed++;
+          return { ...i, isRead: true };
+        }
+        return i;
+      });
+      notify();
+      return changed;
+    },
+
+    async upsertWeeklyClass(cls) {
+      const startTime =
+        cls.startTime ||
+        HCMUS_PERIOD_SCHEDULE[cls.startPeriod]?.start ||
+        '07:30';
+      const endTime =
+        cls.endTime || HCMUS_PERIOD_SCHEDULE[cls.endPeriod]?.end || '11:00';
+      const saved: WeeklyClassSession = {
+        ...cls,
+        id: cls.id ?? `manual-cls-${Date.now()}`,
+        courseCode: cls.courseCode.trim().toUpperCase(),
+        startTime,
+        endTime,
+      };
+      manualClasses = [...manualClasses.filter((c) => c.id !== saved.id), saved];
+      notify();
+      return saved;
+    },
+
+    async deleteWeeklyClass(id) {
+      deletedDemoClassIds.add(id);
+      manualClasses = manualClasses.filter((c) => c.id !== id);
+      notify();
+    },
+
+    async upsertExamSchedule(exam) {
+      const saved: ExamScheduleItem = {
+        ...exam,
+        id: exam.id ?? `manual-ex-${Date.now()}`,
+        courseCode: exam.courseCode.trim().toUpperCase(),
+      };
+      manualExams = [...manualExams.filter((e) => e.id !== saved.id), saved];
+      notify();
+      return saved;
+    },
+
+    async deleteExamSchedule(id) {
+      deletedDemoExamIds.add(id);
+      manualExams = manualExams.filter((e) => e.id !== id);
+      notify();
+    },
+
+    async upsertCourseGrade(input: ManualCourseGradeInput) {
+      const conv = convertFallbackScore10(input.score10);
+      const nonGpa = isFallbackNonGpa(input.courseCode, input.courseName);
+      const saved: CourseGradeItem = {
+        id: input.id ?? `manual-grade-${Date.now()}`,
+        semester: input.semester.trim() || 'Học kỳ hiện tại',
+        courseCode: input.courseCode.trim().toUpperCase(),
+        courseName: input.courseName.trim(),
+        credits: input.credits,
+        score10: input.score10,
+        score4: conv.score4,
+        letterGrade: conv.letterGrade,
+        excludedFromGpa: nonGpa.excluded,
+        excludeReason: nonGpa.reason,
+      };
+      manualGrades = [...manualGrades.filter((g) => g.id !== saved.id), saved];
+      notify();
+      return computeFallbackTranscript(getActiveGrades());
+    },
+
+    async deleteCourseGrade(id) {
+      deletedDemoGradeIds.add(id);
+      manualGrades = manualGrades.filter((g) => g.id !== id);
+      notify();
+      return computeFallbackTranscript(getActiveGrades());
+    },
+
+    async exportCalendarIcs() {
+      return { ok: true, count: getActiveItems().length + getActiveExams().length };
+    },
+
+    async exportDataBackup() {
+      return { ok: true };
     },
 
     onQuickSearchRequested: () => () => {},

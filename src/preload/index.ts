@@ -45,6 +45,24 @@ const api: UstodateBridgeApi = {
     ipcRenderer.invoke(IPC_CHANNELS.UPSERT_SCHEDULE_OVERRIDE, ovr),
   deleteScheduleOverride: (id) =>
     ipcRenderer.invoke(IPC_CHANNELS.DELETE_SCHEDULE_OVERRIDE, id),
+  createManualItem: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.CREATE_MANUAL_ITEM, input),
+  deleteItem: (id) => ipcRenderer.invoke(IPC_CHANNELS.DELETE_ITEM, id),
+  markAllItemsRead: () => ipcRenderer.invoke(IPC_CHANNELS.MARK_ALL_ITEMS_READ),
+  upsertWeeklyClass: (cls) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPSERT_WEEKLY_CLASS, cls),
+  deleteWeeklyClass: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELETE_WEEKLY_CLASS, id),
+  upsertExamSchedule: (exam) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPSERT_EXAM_SCHEDULE, exam),
+  deleteExamSchedule: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELETE_EXAM_SCHEDULE, id),
+  upsertCourseGrade: (grade) =>
+    ipcRenderer.invoke(IPC_CHANNELS.UPSERT_COURSE_GRADE, grade),
+  deleteCourseGrade: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.DELETE_COURSE_GRADE, id),
+  exportCalendarIcs: () => ipcRenderer.invoke(IPC_CHANNELS.EXPORT_CALENDAR_ICS),
+  exportDataBackup: () => ipcRenderer.invoke(IPC_CHANNELS.EXPORT_DATA_BACKUP),
 
   onQuickSearchRequested: (cb) => {
     const listener = () => cb();

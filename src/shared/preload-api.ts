@@ -21,6 +21,27 @@ export interface SecretUpdatePayload {
   generalMoodleToken?: string;
 }
 
+export interface ManualItemInput {
+  title: string;
+  category: ItemCategory;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:mm
+  campus: CampusCode;
+  locationText?: string;
+  note?: string;
+  registrationUrl?: string;
+  courseCode?: string;
+}
+
+export interface ManualCourseGradeInput {
+  id?: string;
+  semester: string;
+  courseCode: string;
+  courseName: string;
+  credits: number;
+  score10: number;
+}
+
 export interface UstodateBridgeApi {
   getMonthCalendar(year: number, month1Based: number): Promise<CalendarDayCell[]>;
   searchItems(options: SearchFilterOptions): Promise<SearchHit[]>;
@@ -61,6 +82,30 @@ export interface UstodateBridgeApi {
     override: Omit<ScheduleOverrideItem, 'id'> & { id?: string },
   ): Promise<ScheduleOverrideItem>;
   deleteScheduleOverride(id: string): Promise<void>;
+  createManualItem(input: ManualItemInput): Promise<UnifiedAcademicItem>;
+  deleteItem(id: string): Promise<void>;
+  markAllItemsRead(): Promise<number>;
+  upsertWeeklyClass(
+    cls: Omit<WeeklyClassSession, 'id'> & { id?: string },
+  ): Promise<WeeklyClassSession>;
+  deleteWeeklyClass(id: string): Promise<void>;
+  upsertExamSchedule(
+    exam: Omit<ExamScheduleItem, 'id'> & { id?: string },
+  ): Promise<ExamScheduleItem>;
+  deleteExamSchedule(id: string): Promise<void>;
+  upsertCourseGrade(grade: ManualCourseGradeInput): Promise<TranscriptOverview>;
+  deleteCourseGrade(id: string): Promise<TranscriptOverview>;
+  exportCalendarIcs(): Promise<{
+    ok: boolean;
+    count: number;
+    path?: string;
+    canceled?: boolean;
+  }>;
+  exportDataBackup(): Promise<{
+    ok: boolean;
+    path?: string;
+    canceled?: boolean;
+  }>;
   onQuickSearchRequested(cb: () => void): () => void;
   onFocusItemRequested(cb: (itemId: string) => void): () => void;
   onDomainUpdated(cb: () => void): () => void;

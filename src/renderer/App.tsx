@@ -108,7 +108,11 @@ export const App: React.FC = () => {
     ];
 
     const keyHandler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'u') {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'k' ||
+          (e.shiftKey && e.key.toLowerCase() === 'u'))
+      ) {
         e.preventDefault();
         setSearchOpen(true);
       }
@@ -182,6 +186,17 @@ export const App: React.FC = () => {
   };
 
   const unreadImportant = feedItems.filter((i) => !i.isRead && i.isImportant).length;
+  const isFirstRunEmpty =
+    Boolean(settings) &&
+    !settings?.useDemoData &&
+    feedItems.length === 0 &&
+    classes.length === 0 &&
+    exams.length === 0;
+  const connectedChannelsCount =
+    syncStatus?.connectors.filter((c) => c.connected).length ?? 0;
+  const erroredChannelsCount =
+    syncStatus?.connectors.filter((c) => c.connected && Boolean(c.lastError))
+      .length ?? 0;
 
   return (
     <div
@@ -242,11 +257,36 @@ export const App: React.FC = () => {
               <span>Tìm môn học, thầy cô, đrl...</span>
             </span>
             <kbd className="font-mono-px text-[11px] font-semibold px-1.5 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-cream)] text-[var(--ink-outline)]">
-              Ctrl+Shift+U
+              Ctrl+K
             </kbd>
           </button>
 
           <div className="flex items-center gap-2">
+            {syncStatus && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('SETTINGS')}
+                title={
+                  erroredChannelsCount > 0
+                    ? `${erroredChannelsCount} kênh đang lỗi — bấm để kiểm tra`
+                    : `${connectedChannelsCount} kênh đang hoạt động — bấm để xem Cài đặt`
+                }
+                aria-label="Trạng thái kết nối kênh"
+                className="w-7 h-7 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className="inline-block w-2.5 h-2.5 rounded-xs"
+                  style={{
+                    backgroundColor:
+                      erroredChannelsCount > 0
+                        ? '#E11D48'
+                        : connectedChannelsCount > 0
+                          ? '#16A34A'
+                          : '#94A3B8',
+                  }}
+                />
+              </button>
+            )}
             <div className="px-segment-group">
               <button
                 type="button"
@@ -290,6 +330,11 @@ export const App: React.FC = () => {
               >
                 <span className="font-semibold">
                   Sắp tới hạn: {upcomingAlerts[0].title}
+                  {upcomingAlerts.length > 1 && (
+                    <span className="font-normal text-[var(--ink-muted)] ml-1.5">
+                      (+{upcomingAlerts.length - 1} mục khác)
+                    </span>
+                  )}
                 </span>
                 <div className="flex items-center gap-3 text-[12.5px]">
                   <button
@@ -402,6 +447,21 @@ export const App: React.FC = () => {
                 <DayCardStack
                   dayCell={selectedDayCell}
                   upcomingFocusItems={upcomingAlerts}
+                  isFirstRunEmpty={isFirstRunEmpty}
+                  onOpenSettings={() => setActiveTab('SETTINGS')}
+                  onEnableDemo={async () => {
+                    const updated = await bridge.toggleDemoData(true);
+                    setSettings(updated);
+                    await refreshAll();
+                  }}
+                  onCreateManualItem={async (input) => {
+                    await bridge.createManualItem(input);
+                    await refreshAll();
+                  }}
+                  onDeleteItem={async (id) => {
+                    await bridge.deleteItem(id);
+                    await refreshAll();
+                  }}
                   onOpenUrl={(url) => void bridge.openExternalUrl(url)}
                   onMarkRead={async (id, r) => {
                     await bridge.markItemRead(id, r);
@@ -456,6 +516,18 @@ export const App: React.FC = () => {
                 await bridge.toggleItemPin(id);
                 await refreshAll();
               }}
+              onDeleteItem={async (id) => {
+                await bridge.deleteItem(id);
+                await refreshAll();
+              }}
+              onMarkAllRead={async () => {
+                await bridge.markAllItemsRead();
+                await refreshAll();
+              }}
+              onCreateManualItem={async (input) => {
+                await bridge.createManualItem(input);
+                await refreshAll();
+              }}
               onJumpToDate={jumpToDate}
             />
           )}
@@ -467,6 +539,32 @@ export const App: React.FC = () => {
               transcript={transcript}
               onSyncPortal={async () => {
                 await bridge.openInteractiveAuth('PORTAL');
+                await refreshAll();
+              }}
+              onAddClass={async (cls) => {
+                await bridge.upsertWeeklyClass(cls);
+                await refreshAll();
+              }}
+              onDeleteClass={async (id) => {
+                await bridge.deleteWeeklyClass(id);
+                await refreshAll();
+              }}
+              onAddExam={async (ex) => {
+                await bridge.upsertExamSchedule(ex);
+                await refreshAll();
+              }}
+              onDeleteExam={async (id) => {
+                await bridge.deleteExamSchedule(id);
+                await refreshAll();
+              }}
+              onAddGrade={async (grade) => {
+                const updated = await bridge.upsertCourseGrade(grade);
+                setTranscript(updated);
+                await refreshAll();
+              }}
+              onDeleteGrade={async (id) => {
+                const updated = await bridge.deleteCourseGrade(id);
+                setTranscript(updated);
                 await refreshAll();
               }}
             />
@@ -508,6 +606,8 @@ export const App: React.FC = () => {
                 await refreshAll();
                 return res;
               }}
+              onExportCalendarIcs={() => bridge.exportCalendarIcs()}
+              onExportDataBackup={() => bridge.exportDataBackup()}
               onRevealExtensionFolder={() => bridge.revealExtensionFolder()}
             />
           )}

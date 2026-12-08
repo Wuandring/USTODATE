@@ -2,17 +2,17 @@
 
 :root,
 [data-theme='MORNING'] {
-  --desk-birch: #f6efe4;
-  --desk-sunbeam: #fffdf8;
-  --desk-mat: #efe6d8;
-  --paper-cream: #fffdf9;
-  --paper-soft: #f8f3ea;
-  --paper-hover: #f1e9dc;
-  --line-subtle: #dfd5c5;
+  --desk-birch: #f5ede0;
+  --desk-sunbeam: #fffdf7;
+  --desk-mat: #eee4d4;
+  --paper-cream: #fffdf8;
+  --paper-soft: #f7f2e8;
+  --paper-hover: #efe7d9;
+  --line-subtle: #ded3c2;
   --border-panel: #1d3668;
-  --ink-outline: #1b2d52;
-  --ink-muted: #5f6572;
-  --shadow-desk: #cfc2ae;
+  --ink-outline: #1b2b4b;
+  --ink-muted: #5a6270;
+  --shadow-desk: #cdc0ab;
   --accent-active: #fef0b8;
   --btn-primary-bg: #fef0b8;
   --btn-primary-hover: #fde28a;
@@ -46,17 +46,17 @@
 }
 
 [data-theme='NIGHT_LAMP'] {
-  --desk-birch: #161822;
-  --desk-sunbeam: #1f2130;
-  --desk-mat: #1b1e2b;
-  --paper-cream: #232736;
-  --paper-soft: #2b3042;
-  --paper-hover: #343a4f;
-  --line-subtle: #3d445c;
-  --border-panel: #535d7a;
-  --ink-outline: #f3efea;
-  --ink-muted: #a9adbe;
-  --shadow-desk: #0b0d13;
+  --desk-birch: #151822;
+  --desk-sunbeam: #1c202e;
+  --desk-mat: #191d2b;
+  --paper-cream: #222738;
+  --paper-soft: #2a3044;
+  --paper-hover: #333a52;
+  --line-subtle: #3b435c;
+  --border-panel: #4a5470;
+  --ink-outline: #f2ede6;
+  --ink-muted: #aeb4c6;
+  --shadow-desk: #0a0c12;
   --accent-active: #47391e;
   --btn-primary-bg: #45371d;
   --btn-primary-hover: #574523;
@@ -238,6 +238,20 @@ body {
   background-color: var(--btn-primary-hover);
 }
 
+.px-btn-danger:hover {
+  background-color: var(--conflict-bg);
+  color: var(--conflict-fg);
+  border-color: var(--conflict-border);
+}
+
+.px-btn:focus-visible,
+.px-segment-btn:focus-visible,
+.px-day-cell:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--hl-selected-border);
+  outline-offset: 2px;
+}
+
 /* Calendar Tile */
 .px-day-cell {
   border: 1px solid var(--line-subtle);
@@ -409,12 +423,11 @@ body {
 }
 
 .px-animate-in {
-  animation: pxSettleIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pxSettleIn 140ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .px-stagger-card {
-  animation: pxCardCascade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  animation-delay: calc(min(var(--stagger-idx, 0), 6) * 28ms);
+  animation: none;
 }
 
 .px-modal-backdrop {

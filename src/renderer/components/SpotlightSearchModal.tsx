@@ -1,5 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { toVietnamDateKey } from '../../shared/date-utils';
+import {
+  formatVietnamDateShort,
+  toVietnamDateKey,
+} from '../../shared/date-utils';
 import {
   CATEGORY_LABELS_VI,
   SOURCE_LABELS_VI,
@@ -25,16 +28,21 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    setActiveIndex(0);
     setTimeout(() => inputRef.current?.focus(), 30);
     let active = true;
     void getBridge()
       .searchItems({ query, limit: 20 })
       .then((res) => {
-        if (active) setHits(res);
+        if (active) {
+          setHits(res);
+          setActiveIndex(0);
+        }
       });
     return () => {
       active = false;
@@ -42,6 +50,18 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
   }, [open, query]);
 
   if (!open) return null;
+
+  const openHitAt = (index: number) => {
+    const selected = hits[index];
+    if (!selected) return;
+    const targetDate = toVietnamDateKey(
+      selected.item.deadlineAt ??
+        selected.item.eventStartAt ??
+        selected.item.publishedAt,
+    );
+    onSelectDateFromItem(targetDate);
+    onClose();
+  };
 
   return (
     <div
@@ -60,7 +80,20 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') onClose();
+              if (e.key === 'Escape') {
+                onClose();
+              } else if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActiveIndex((idx) =>
+                  hits.length > 0 ? Math.min(idx + 1, hits.length - 1) : 0,
+                );
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActiveIndex((idx) => Math.max(idx - 1, 0));
+              } else if (e.key === 'Enter' && hits.length > 0) {
+                e.preventDefault();
+                openHitAt(activeIndex);
+              }
             }}
             placeholder="Tìm không dấu: drl, chuyên đề cs2, học phí, tên thầy cô..."
             className="w-full bg-transparent outline-none text-[15px] font-medium"
@@ -75,19 +108,24 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
           </button>
         </div>
 
-        {/* Grouped Hint Strip */}
-        <div className="flex flex-wrap items-center gap-2 py-2.5 text-[12px]">
-          <span className="text-[var(--ink-muted)] font-medium">Gợi ý:</span>
-          {QUICK_HINTS.map((hint) => (
-            <button
-              key={hint}
-              type="button"
-              onClick={() => setQuery(hint)}
-              className="font-mono-px px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] hover:bg-[var(--accent-active)] cursor-pointer text-[var(--ink-outline)]"
-            >
-              {hint}
-            </button>
-          ))}
+        {/* Hint Strip + Keyboard Legend */}
+        <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[12px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[var(--ink-muted)] font-medium">Gợi ý:</span>
+            {QUICK_HINTS.map((hint) => (
+              <button
+                key={hint}
+                type="button"
+                onClick={() => setQuery(hint)}
+                className="font-mono-px px-2 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] hover:bg-[var(--accent-active)] cursor-pointer text-[var(--ink-outline)]"
+              >
+                {hint}
+              </button>
+            ))}
+          </div>
+          <span className="font-mono-px text-[11px] text-[var(--ink-muted)]">
+            ↑↓ chọn · Enter mở · Esc đóng
+          </span>
         </div>
 
         {/* Results */}
@@ -97,14 +135,24 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
               Không tìm thấy mục nào khớp với &ldquo;{query}&rdquo;.
             </p>
           ) : (
-            hits.map(({ item }) => {
+            hits.map(({ item }, idx) => {
               const targetDate = toVietnamDateKey(
                 item.deadlineAt ?? item.eventStartAt ?? item.publishedAt,
               );
+              const isSelected = idx === activeIndex;
               return (
                 <article
                   key={item.id}
-                  className="p-3.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-1.5"
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  className="p-3.5 rounded-[4px] border flex flex-col gap-1.5 transition-colors"
+                  style={{
+                    borderColor: isSelected
+                      ? 'var(--hl-selected-border)'
+                      : 'var(--line-subtle)',
+                    backgroundColor: isSelected
+                      ? 'var(--hl-selected-bg)'
+                      : 'var(--paper-soft)',
+                  }}
                 >
                   <p className="text-[12.5px] font-medium text-[var(--ink-muted)]">
                     {CATEGORY_LABELS_VI[item.category]} · {SOURCE_LABELS_VI[item.source]}
@@ -117,13 +165,10 @@ export const SpotlightSearchModal: React.FC<SpotlightSearchModalProps> = ({
                   <div className="flex items-center justify-end gap-3 pt-1 text-[12.5px]">
                     <button
                       type="button"
-                      onClick={() => {
-                        onSelectDateFromItem(targetDate);
-                        onClose();
-                      }}
+                      onClick={() => openHitAt(idx)}
                       className="px-btn px-btn-primary py-1 text-[12.5px]"
                     >
-                      Mở ngày {targetDate}
+                      Mở ngày {formatVietnamDateShort(targetDate)}
                     </button>
                     {item.registrationUrl && (
                       <button

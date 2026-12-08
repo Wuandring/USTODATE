@@ -240,6 +240,10 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
           const pips = cell.stickers.filter((s) => s !== 'CONFLICT').slice(0, 4);
           const campusLabel = formatCampusCompact(cell.campusesPresent);
           const highlight = getPrimaryHighlight(cell);
+          const cellItemTotal =
+            cell.classes.length +
+            cell.exams.length +
+            (cell.itemEntries?.length ?? cell.items.length);
 
           let cls =
             'px-day-cell min-h-[86px] p-2 flex flex-col justify-between text-left';
@@ -320,12 +324,19 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
                 )}
               </div>
 
-              {/* Bottom: Crisp Pixel Pips */}
-              <div className="flex items-center gap-1.5 min-h-[12px]">
-                {pips.map((st) => (
-                  <PixelPip key={st} type={st} size={10} />
-                ))}
-                {cell.hasCampusConflict && <PixelPip type="CONFLICT" size={10} />}
+              {/* Bottom: Crisp Pixel Pips + Overflow Count */}
+              <div className="flex items-center justify-between gap-1.5 min-h-[12px]">
+                <div className="flex items-center gap-1.5">
+                  {pips.map((st) => (
+                    <PixelPip key={st} type={st} size={10} />
+                  ))}
+                  {cell.hasCampusConflict && <PixelPip type="CONFLICT" size={10} />}
+                </div>
+                {cellItemTotal > 1 && (
+                  <span className="font-mono-px text-[10px] font-semibold text-[var(--ink-muted)] leading-none">
+                    +{cellItemTotal - 1}
+                  </span>
+                )}
               </div>
             </button>
           );
@@ -348,6 +359,7 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
               }`}
               style={{
                 backgroundColor: active ? 'var(--accent-active)' : 'var(--paper-soft)',
+                opacity: !active && btn.mode !== 'ALL' && btn.count === 0 ? 0.65 : 1,
               }}
             >
               {btn.pip && <PixelPip type={btn.pip} size={12} />}

@@ -175,10 +175,9 @@ for (const sz of [16, 48, 128]) {
   writeFileSync(resolve(iconsDir, `icon${sz}.png`), generateBrandBadgePng(sz));
 }
 
-const tscBin = resolve('node_modules/.bin/tsc.cmd');
-execFileSync(tscBin, ['-p', 'extension/tsconfig.json'], {
+const tscScript = resolve('node_modules/typescript/bin/tsc');
+execFileSync(process.execPath, [tscScript, '-p', 'extension/tsconfig.json'], {
   stdio: 'inherit',
-  shell: true,
 });
 
 // Content scripts are classic scripts in Chrome MV3: strip TS's `export {};` and wrap in IIFE

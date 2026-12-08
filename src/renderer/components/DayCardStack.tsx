@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
-import { todayVietnamDateKey, toVietnamDateKey } from '../../shared/date-utils';
+import {
+  formatVietnamDateShort,
+  todayVietnamDateKey,
+  toVietnamDateKey,
+} from '../../shared/date-utils';
 import {
   CATEGORY_LABELS_VI,
   SOURCE_LABELS_VI,
 } from '../../shared/hcmus-constants';
+import type { ManualItemInput } from '../../shared/preload-api';
 import type {
   CalendarClassInstance,
   CalendarDayCell,
   CampusCode,
+  ItemCategory,
   ScheduleOverrideItem,
   UnifiedAcademicItem,
 } from '../../shared/types';
@@ -16,6 +22,11 @@ import { PixelCoffeeMug, PixelPinFlag } from './PixelSprites';
 interface DayCardStackProps {
   dayCell: CalendarDayCell | undefined;
   upcomingFocusItems?: UnifiedAcademicItem[];
+  isFirstRunEmpty?: boolean;
+  onOpenSettings?: () => void;
+  onEnableDemo?: () => void;
+  onCreateManualItem: (input: ManualItemInput) => Promise<void>;
+  onDeleteItem: (id: string) => Promise<void>;
   onOpenUrl: (url: string) => void;
   onMarkRead: (id: string, isRead: boolean) => void;
   onTogglePin: (id: string) => void;
@@ -158,19 +169,24 @@ function formatExactViDateTime(isoStr?: string): string | null {
 function formatOverrideLabel(ovr: ScheduleOverrideItem): string {
   switch (ovr.overrideType) {
     case 'CANCELLED':
-      return 'BÁO NGHỈ';
+      return 'Báo nghỉ';
     case 'ROOM_CHANGE':
-      return `ĐỔI PHÒNG → ${ovr.newRoom ?? 'MỚI'}`;
+      return `Đổi sang P.${ovr.newRoom ?? 'mới'}`;
     case 'ONLINE_SWITCH':
-      return 'HỌC ONLINE';
+      return 'Học online';
     case 'MAKEUP_CLASS':
-      return 'HỌC BÙ';
+      return 'Học bù';
   }
 }
 
 export const DayCardStack: React.FC<DayCardStackProps> = ({
   dayCell,
   upcomingFocusItems = [],
+  isFirstRunEmpty = false,
+  onOpenSettings,
+  onEnableDemo,
+  onCreateManualItem,
+  onDeleteItem,
   onOpenUrl,
   onMarkRead,
   onTogglePin,
@@ -181,6 +197,16 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
   const [editingRoomClassId, setEditingRoomClassId] = useState<string | null>(null);
   const [roomInput, setRoomInput] = useState('');
   const [campusInput, setCampusInput] = useState<CampusCode>('CS2');
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualCourseCode, setManualCourseCode] = useState('');
+  const [manualCategory, setManualCategory] = useState<ItemCategory>('DEADLINE');
+  const [manualTime, setManualTime] = useState('23:55');
+  const [manualCampus, setManualCampus] = useState<CampusCode>('UNKNOWN');
+  const [manualLocation, setManualLocation] = useState('');
+  const [manualNote, setManualNote] = useState('');
+  const [expandedItemIds, setExpandedItemIds] = useState<Record<string, boolean>>({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   if (!dayCell) {
     return (
@@ -212,18 +238,135 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
           .slice(0, 2)
       : [];
 
+  const handleSaveManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!manualTitle.trim()) return;
+    await onCreateManualItem({
+      title: manualTitle.trim(),
+      courseCode: manualCourseCode.trim() || undefined,
+      category: manualCategory,
+      date: dayCell.date,
+      time: manualTime,
+      campus: manualCampus,
+      locationText: manualLocation.trim() || undefined,
+      note: manualNote.trim() || undefined,
+    });
+    setManualTitle('');
+    setManualCourseCode('');
+    setManualLocation('');
+    setManualNote('');
+    setShowAddForm(false);
+  };
+
   return (
     <section
       key={dayCell.date}
       className="px-panel px-animate-in p-4 md:p-5 flex flex-col gap-3.5 max-h-[680px] overflow-y-auto"
     >
-      {/* Header */}
-      <div className="flex items-baseline justify-between gap-2 pb-2.5 border-b border-[var(--line-subtle)]">
-        <h2 className="text-[18px] font-bold">{formatViDateHeading(dayCell.date)}</h2>
-        <span className="font-mono-px text-[12.5px] font-medium text-[var(--ink-muted)]">
-          {totalCount} mục
-        </span>
+      {/* Sticky Header */}
+      <div className="sticky -top-4 md:-top-5 z-10 bg-[var(--paper-cream)] pt-1 pb-2.5 border-b border-[var(--line-subtle)] flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[18px] font-bold">{formatViDateHeading(dayCell.date)}</h2>
+          <span className="font-mono-px text-[12px] font-medium text-[var(--ink-muted)]">
+            {totalCount} mục
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowAddForm((v) => !v)}
+          className="px-btn py-1 px-2.5 text-[12.5px]"
+        >
+          {showAddForm ? 'Đóng' : '+ Thêm việc'}
+        </button>
       </div>
+
+      {/* Inline Add Manual Deadline / Event */}
+      {showAddForm && (
+        <form
+          onSubmit={(e) => void handleSaveManual(e)}
+          className="p-3 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-2"
+        >
+          <p className="text-[13px] font-semibold">
+            Thêm việc / hạn nộp ngày {formatVietnamDateShort(dayCell.date)}
+          </p>
+          <input
+            type="text"
+            value={manualTitle}
+            onChange={(e) => setManualTitle(e.target.value)}
+            placeholder="Tên bài tập, lịch hẹn hoặc việc cần làm..."
+            className="px-input text-[13px]"
+            required
+          />
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <select
+              aria-label="Loại việc"
+              value={manualCategory}
+              onChange={(e) => setManualCategory(e.target.value as ItemCategory)}
+              className="px-input text-[12.5px] py-1.5"
+            >
+              <option value="DEADLINE">Hạn nộp</option>
+              <option value="HOC_PHI">Học phí</option>
+              <option value="CHUYEN_DE">Chuyên đề</option>
+              <option value="DRL">Điểm rèn luyện</option>
+              <option value="LICH_THI">Lịch thi</option>
+              <option value="OTHER">Ghi chú khác</option>
+            </select>
+            <input
+              type="time"
+              aria-label="Giờ"
+              value={manualTime}
+              onChange={(e) => setManualTime(e.target.value)}
+              className="px-input text-[12.5px] py-1.5"
+            />
+            <select
+              aria-label="Cơ sở"
+              value={manualCampus}
+              onChange={(e) => setManualCampus(e.target.value as CampusCode)}
+              className="px-input text-[12.5px] py-1.5"
+            >
+              <option value="UNKNOWN">Không rõ cơ sở</option>
+              <option value="CS1">CS1 Nguyễn Văn Cừ</option>
+              <option value="CS2">CS2 Linh Trung</option>
+              <option value="ONLINE">Trực tuyến</option>
+            </select>
+            <input
+              type="text"
+              value={manualCourseCode}
+              onChange={(e) => setManualCourseCode(e.target.value)}
+              placeholder="Mã môn (tùy chọn)"
+              className="px-input text-[12.5px] py-1.5"
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={manualLocation}
+              onChange={(e) => setManualLocation(e.target.value)}
+              placeholder="Phòng / địa điểm (tùy chọn)"
+              className="px-input text-[12.5px] py-1.5"
+            />
+            <input
+              type="text"
+              value={manualNote}
+              onChange={(e) => setManualNote(e.target.value)}
+              placeholder="Ghi chú ngắn (tùy chọn)"
+              className="px-input text-[12.5px] py-1.5"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowAddForm(false)}
+              className="px-btn py-1 text-[12.5px]"
+            >
+              Hủy
+            </button>
+            <button type="submit" className="px-btn px-btn-primary py-1 text-[12.5px]">
+              Lưu lên lịch
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Campus Conflict Warning */}
       {dayCell.hasCampusConflict && (
@@ -242,14 +385,52 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
         </div>
       )}
 
-      {totalCount === 0 && (
+      {totalCount === 0 && isFirstRunEmpty && (
+        <div className="p-4 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex flex-col gap-3">
+          <div>
+            <h3 className="text-[15.5px] font-bold">Bắt đầu dùng USTODATE</h3>
+            <p className="text-[13px] text-[var(--ink-muted)] mt-1 leading-relaxed">
+              Chưa có lịch học hay thông báo nào. Bạn có thể nối Moodle, Outlook, Portal trường hoặc tự thêm việc ngay bằng nút phía trên.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-btn px-btn-primary text-[12.5px]"
+              >
+                Kết nối kênh trường
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAddForm(true)}
+              className="px-btn text-[12.5px]"
+            >
+              + Thêm việc đầu tiên
+            </button>
+            {onEnableDemo && (
+              <button
+                type="button"
+                onClick={onEnableDemo}
+                className="text-[12.5px] font-medium underline text-[var(--ink-muted)] hover:text-[var(--ink-outline)] cursor-pointer bg-transparent border-0 px-1"
+              >
+                Xem thử dữ liệu mẫu
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {totalCount === 0 && !isFirstRunEmpty && (
         <div className="py-8 flex flex-col items-center text-center text-[14px] text-[var(--ink-muted)] px-notebook-rule rounded-[4px]">
           <PixelCoffeeMug size={30} />
           <p className="font-semibold text-[var(--ink-outline)] mt-2">
             Hôm nay trống lịch học và chưa có hạn nộp nào
           </p>
           <p className="mt-1 text-[13px] max-w-xs">
-            Bạn có thể kéo thả file PDF, Word hoặc Excel vào cửa sổ để xem tóm tắt nhanh và ghim lên lịch.
+            Bạn có thể kéo thả file PDF, Word, Excel vào cửa sổ hoặc bấm + Thêm việc ở góc trên.
           </p>
         </div>
       )}
@@ -482,10 +663,16 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
               toVietnamDateKey(item.deadlineAt) !== toVietnamDateKey(item.eventStartAt) && (
                 <p className="font-mono-px text-[12px] text-[var(--ink-muted)]">
                   {isDeadlineView
-                    ? `Diễn ra ngày ${toVietnamDateKey(item.eventStartAt)}`
-                    : `Hạn đăng ký/nộp: ${toVietnamDateKey(item.deadlineAt)}`}
+                    ? `Diễn ra ngày ${formatVietnamDateShort(item.eventStartAt)}`
+                    : `Hạn đăng ký/nộp: ${formatVietnamDateShort(item.deadlineAt)}`}
                 </p>
               )}
+
+            {expandedItemIds[item.id] && (
+              <pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed p-2.5 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-cream)] max-h-44 overflow-y-auto">
+                {item.rawContent}
+              </pre>
+            )}
 
             {item.attachmentNames.length > 0 && (
               <p className="text-[12.5px] text-[var(--ink-muted)]">
@@ -513,6 +700,20 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
                     Xem nguồn
                   </button>
                 )}
+                {item.rawContent.trim().length > item.summary.trim().length + 20 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedItemIds((prev) => ({
+                        ...prev,
+                        [item.id]: !prev[item.id],
+                      }))
+                    }
+                    className="text-[12.5px] font-medium text-[var(--ink-muted)] hover:text-[var(--ink-outline)] cursor-pointer bg-transparent border-0 p-0"
+                  >
+                    {expandedItemIds[item.id] ? 'Thu gọn' : 'Chi tiết'}
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-3 text-[12.5px] font-medium text-[var(--ink-muted)]">
@@ -531,6 +732,35 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
                 >
                   {item.isRead ? 'Đã xem ✓' : 'Đánh dấu đã xem'}
                 </button>
+                {confirmDeleteId === item.id ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await onDeleteItem(item.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="cursor-pointer bg-transparent border-0 p-0 font-semibold text-[var(--conflict-fg)]"
+                    >
+                      Xác nhận xóa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(null)}
+                      className="cursor-pointer bg-transparent border-0 p-0 text-inherit"
+                    >
+                      Hủy
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteId(item.id)}
+                    className="cursor-pointer bg-transparent border-0 p-0 text-inherit hover:text-[var(--conflict-fg)]"
+                  >
+                    Xóa
+                  </button>
+                )}
               </div>
             </div>
           </article>
@@ -559,7 +789,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
                     onClick={() => onJumpToDate(target)}
                     className="font-mono-px text-[12px] font-semibold underline shrink-0 cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
                   >
-                    {target}
+                    {formatVietnamDateShort(target)}
                   </button>
                 )}
               </div>

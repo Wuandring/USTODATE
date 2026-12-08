@@ -1,5 +1,5 @@
 import { app, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
-import { existsSync, unlinkSync } from 'node:fs';
+import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
@@ -7,11 +7,17 @@ import {
   EXTENSION_BRIDGE_PORT,
 } from '../shared/hcmus-constants';
 import { IPC_CHANNELS } from '../shared/ipc-channels';
-import type { SecretUpdatePayload } from '../shared/preload-api';
+import type {
+  ManualCourseGradeInput,
+  ManualItemInput,
+  SecretUpdatePayload,
+} from '../shared/preload-api';
 import type {
   AppSettings,
+  ExamScheduleItem,
   ScheduleOverrideItem,
   SearchFilterOptions,
+  WeeklyClassSession,
 } from '../shared/types';
 import { FbExtensionBridgeAdapter } from './connectors/FbExtensionBridgeAdapter';
 import { FitMoodleMcpAdapter } from './connectors/FitMoodleMcpAdapter';
@@ -22,6 +28,7 @@ import { OutlookMailAdapter } from './connectors/OutlookMailAdapter';
 import { SyncCoordinator } from './connectors/SyncCoordinator';
 import { DomainEventBus } from './events/DomainEventBus';
 import { WindowsToastSubscriber } from './events/WindowsToastSubscriber';
+import { buildUstodateIcsCalendar } from './export/CalendarIcsExporter';
 import {
   applyWindowsStartupSetting,
   TrayController,
@@ -293,12 +300,24 @@ app.whenReady().then(async () => {
     await services.bridge.start(0);
   }
 
+  const isCurrentlyQuietHours = (): boolean => {
+    const s = services.getCurrentSettings();
+    if (!s.quietHoursEnabled) return false;
+    const now = new Date();
+    const cur = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    if (s.quietHoursStart <= s.quietHoursEnd) {
+      return cur >= s.quietHoursStart && cur <= s.quietHoursEnd;
+    }
+    return cur >= s.quietHoursStart || cur <= s.quietHoursEnd;
+  };
+
   // Register Windows Toast notifications
   let suppressingDemoToasts = false;
   toastSubscriber = new WindowsToastSubscriber(
     services.eventBus,
     (itemId) => services.windowManager.openMainDesk(itemId),
     () => suppressingDemoToasts,
+    isCurrentlyQuietHours,
   );
   toastSubscriber.start();
 
@@ -650,11 +669,141 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(IPC_CHANNELS.DELETE_SCHEDULE_OVERRIDE, (_e, id: string) => {
     services.repo.deleteScheduleOverride(id);
-    services.eventBus.emit('TRANSCRIPT_UPDATED', {
-      gpa4: services.repo.getTranscriptOverview().gpa4,
-      gpa10: services.repo.getTranscriptOverview().gpa10,
-      creditsEarned: services.repo.getTranscriptOverview().totalCreditsEarned,
+    emitDomainRefresh();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.CREATE_MANUAL_ITEM,
+    (_e, input: ManualItemInput) => {
+      const timeStr =
+        input.time && /^\d{1,2}:\d{2}$/.test(input.time.trim())
+          ? input.time.trim().padStart(5, '0')
+          : input.category === 'DEADLINE' || input.category === 'HOC_PHI'
+            ? '23:59'
+            : '08:00';
+      const targetIso = `${input.date}T${timeStr}:00+07:00`;
+      const isDeadlineType =
+        input.category === 'DEADLINE' || input.category === 'HOC_PHI';
+      const extId = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const courseCode = input.courseCode?.trim().toUpperCase() || undefined;
+      const cleanTitle = input.title.trim();
+      const title =
+        courseCode && !cleanTitle.toUpperCase().includes(courseCode)
+          ? `[${courseCode}] ${cleanTitle}`
+          : cleanTitle;
+      const saved = services.repo.upsertItem({
+        externalId: extId,
+        source: 'MANUAL',
+        category: input.category,
+        title,
+        rawContent: input.note?.trim() || cleanTitle,
+        summary: input.note?.trim() || cleanTitle,
+        courseCode,
+        publishedAt: new Date().toISOString(),
+        deadlineAt: isDeadlineType ? targetIso : undefined,
+        eventStartAt: isDeadlineType ? undefined : targetIso,
+        campus: input.campus,
+        locationText: input.locationText?.trim() || undefined,
+        registrationUrl: input.registrationUrl?.trim() || undefined,
+        attachmentNames: [],
+        tags: ['Tự thêm', ...(courseCode ? [courseCode] : [])],
+        priorityScore: 90,
+        isRead: false,
+        isPinned: false,
+        isImportant: true,
+        summarizedBy: 'LOCAL_HEURISTIC',
+        contentHash: extId,
+        isDemo: false,
+      });
+      emitDomainRefresh();
+      return saved;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELETE_ITEM, (_e, id: string) => {
+    services.repo.deleteItem(id);
+    emitDomainRefresh();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.MARK_ALL_ITEMS_READ, () => {
+    const updated = services.repo.markAllItemsRead();
+    emitDomainRefresh();
+    return updated;
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPSERT_WEEKLY_CLASS,
+    (_e, cls: Omit<WeeklyClassSession, 'id'> & { id?: string }) => {
+      const saved = services.repo.upsertWeeklyClass(cls);
+      emitDomainRefresh();
+      return saved;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELETE_WEEKLY_CLASS, (_e, id: string) => {
+    services.repo.deleteWeeklyClass(id);
+    emitDomainRefresh();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPSERT_EXAM_SCHEDULE,
+    (_e, exam: Omit<ExamScheduleItem, 'id'> & { id?: string }) => {
+      const saved = services.repo.upsertExamSchedule(exam);
+      emitDomainRefresh();
+      return saved;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELETE_EXAM_SCHEDULE, (_e, id: string) => {
+    services.repo.deleteExamSchedule(id);
+    emitDomainRefresh();
+  });
+
+  ipcMain.handle(
+    IPC_CHANNELS.UPSERT_COURSE_GRADE,
+    (_e, grade: ManualCourseGradeInput) => {
+      const overview = services.repo.upsertCourseGrade(grade);
+      emitDomainRefresh();
+      return overview;
+    },
+  );
+
+  ipcMain.handle(IPC_CHANNELS.DELETE_COURSE_GRADE, (_e, id: string) => {
+    const overview = services.repo.deleteCourseGrade(id);
+    emitDomainRefresh();
+    return overview;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXPORT_CALENDAR_ICS, async () => {
+    const picked = await dialog.showSaveDialog({
+      title: 'Xuất lịch USTODATE (.ics)',
+      defaultPath: 'ustodate-lich-hoc.ics',
+      filters: [{ name: 'iCalendar (.ics)', extensions: ['ics'] }],
     });
+    if (picked.canceled || !picked.filePath) {
+      return { ok: false, count: 0, canceled: true };
+    }
+    const { icsText, eventCount } = buildUstodateIcsCalendar({
+      items: services.repo.getFeedItems({ limit: 500 }),
+      exams: services.repo.getExamSchedules(),
+      classes: services.repo.getWeeklyClasses(),
+    });
+    writeFileSync(picked.filePath, icsText, 'utf8');
+    return { ok: true, count: eventCount, path: picked.filePath };
+  });
+
+  ipcMain.handle(IPC_CHANNELS.EXPORT_DATA_BACKUP, async () => {
+    const picked = await dialog.showSaveDialog({
+      title: 'Sao lưu toàn bộ dữ liệu USTODATE (.json)',
+      defaultPath: 'ustodate-backup.json',
+      filters: [{ name: 'JSON Backup (.json)', extensions: ['json'] }],
+    });
+    if (picked.canceled || !picked.filePath) {
+      return { ok: false, canceled: true };
+    }
+    const snapshot = services.repo.exportBackupSnapshot();
+    writeFileSync(picked.filePath, JSON.stringify(snapshot, null, 2), 'utf8');
+    return { ok: true, path: picked.filePath };
   });
 
   // Start periodic sync scheduler

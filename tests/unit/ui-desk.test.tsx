@@ -29,18 +29,56 @@ describe('USTODATE Pixel Study Desk UI', () => {
       expect(screen.getByText('Đèn đêm')).toBeInTheDocument();
     });
 
-    // Switch to Academic tab (Học vụ)
+    // Switch to Academic tab (Học vụ) & test semester GPA + adding manual course
     fireEvent.click(screen.getByRole('button', { name: 'Học vụ' }));
     await waitFor(() => {
       expect(screen.getByText(/Tổng kết Điểm/i)).toBeInTheDocument();
       expect(screen.getByText(/Thời khóa biểu tuần/i)).toBeInTheDocument();
+      expect(screen.getByText(/Theo từng học kỳ/i)).toBeInTheDocument();
     });
 
-    // Switch to Settings tab: general HCMUS Moodle primary, separate optional Faculty Moodle, unlink & cleanup buttons
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm môn' }));
+    fireEvent.change(screen.getByPlaceholderText('Mã HP'), {
+      target: { value: 'CSC13002' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('Tên môn học...'), {
+      target: { value: 'Nhập môn công nghệ phần mềm' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu môn' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('Nhập môn công nghệ phần mềm'),
+      ).toBeInTheDocument();
+    });
+
+    // Switch back to Calendar tab & test manual task creation
+    fireEvent.click(screen.getByRole('button', { name: 'Lịch' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: '+ Thêm việc' })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: '+ Thêm việc' }));
+    fireEvent.change(
+      screen.getByPlaceholderText('Tên bài tập, lịch hẹn hoặc việc cần làm...'),
+      { target: { value: 'Nộp slide báo cáo nhóm' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lên lịch' }));
+    await waitFor(() => {
+      expect(
+        screen.getAllByText('Nộp slide báo cáo nhóm').length,
+      ).toBeGreaterThanOrEqual(1);
+    });
+
+    // Switch to Settings tab: general HCMUS Moodle primary, separate optional Faculty Moodle, export/backup & cleanup buttons
     fireEvent.click(screen.getByRole('button', { name: 'Cài đặt' }));
     await waitFor(() => {
       expect(
         screen.getByRole('button', { name: 'Đăng nhập Moodle Trường' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Xuất lịch (.ics)' }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Sao lưu (.json)' }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole('button', { name: 'Xóa hạn nộp đã qua' }),

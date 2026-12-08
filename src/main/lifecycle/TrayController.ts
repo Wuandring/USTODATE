@@ -18,7 +18,7 @@ export class TrayController {
   init(): void {
     if (this.tray) return;
     this.tray = new Tray(createBrandNativeImage(16));
-    this.tray.setToolTip('USTODATE — Bàn học thông minh HCMUS');
+    this.tray.setToolTip('USTODATE');
     this.tray.on('click', () => this.actions.openDesk());
     this.refreshMenu();
   }
@@ -28,7 +28,7 @@ export class TrayController {
     const settings = this.repo.getSettings();
     const menu = Menu.buildFromTemplate([
       {
-        label: 'Mở Bàn Học USTODATE',
+        label: 'Mở USTODATE',
         click: () => this.actions.openDesk(),
       },
       {
@@ -36,7 +36,7 @@ export class TrayController {
         click: () => this.actions.openQuickSearch(),
       },
       {
-        label: 'Đồng bộ tất cả kênh ngay',
+        label: 'Cập nhật các kênh ngay',
         click: () => this.actions.syncAll(),
       },
       { type: 'separator' },

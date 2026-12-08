@@ -38,3 +38,29 @@ export function isValidCalendarDate(
     d.getUTCDate() === day
   );
 }
+
+/**
+ * Formats an ISO timestamp or YYYY-MM-DD string as DD/MM/YYYY in Vietnam time.
+ */
+export function formatVietnamDateShort(isoOrDate: string): string {
+  const key = toVietnamDateKey(isoOrDate);
+  const m = key.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return key;
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
+/**
+ * Formats an ISO timestamp as "HH:mm · DD/MM" in Vietnam time (UTC+7).
+ */
+export function formatVietnamDateTimeShort(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) {
+    return formatVietnamDateShort(iso);
+  }
+  const vnTime = new Date(parsed.getTime() + VN_OFFSET_MS);
+  const hh = String(vnTime.getUTCHours()).padStart(2, '0');
+  const mm = String(vnTime.getUTCMinutes()).padStart(2, '0');
+  const dd = String(vnTime.getUTCDate()).padStart(2, '0');
+  const mo = String(vnTime.getUTCMonth() + 1).padStart(2, '0');
+  return `${hh}:${mm} · ${dd}/${mo}`;
+}

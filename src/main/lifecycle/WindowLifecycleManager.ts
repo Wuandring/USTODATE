@@ -50,8 +50,8 @@ export class WindowLifecycleManager {
       height: 840,
       minWidth: 980,
       minHeight: 680,
-      title: 'USTODATE — Bàn Học Thông Minh HCMUS',
-      backgroundColor: '#F6EFE4',
+      title: 'USTODATE',
+      backgroundColor: '#F5EDE0',
       icon: createBrandNativeImage(32),
       autoHideMenuBar: true,
       webPreferences: {

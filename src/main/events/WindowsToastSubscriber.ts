@@ -9,6 +9,7 @@ export class WindowsToastSubscriber {
     private readonly eventBus: DomainEventBus,
     private readonly onNotificationClick: (itemId: string) => void,
     private readonly isDemoSeedActive: () => boolean,
+    private readonly isQuietHoursActive: () => boolean = () => false,
   ) {}
 
   start(): void {
@@ -16,9 +17,16 @@ export class WindowsToastSubscriber {
 
     this.unsubscribers.push(
       this.eventBus.subscribe('ITEM_INGESTED', ({ item, isNew }) => {
-        if (!isNew || !item.isImportant || this.isDemoSeedActive()) return;
+        if (
+          !isNew ||
+          !item.isImportant ||
+          this.isDemoSeedActive() ||
+          this.isQuietHoursActive()
+        ) {
+          return;
+        }
         const cat = CATEGORY_LABELS_VI[item.category] ?? item.category;
-        const campus = item.campus !== 'UNKNOWN' ? ` • 📍 ${item.campus}` : '';
+        const campus = item.campus !== 'UNKNOWN' ? ` · ${item.campus}` : '';
         this.showToast(
           `[${cat}${campus}] ${item.title}`,
           item.summary,
@@ -26,9 +34,9 @@ export class WindowsToastSubscriber {
         );
       }),
       this.eventBus.subscribe('URGENT_DEADLINE', ({ item, hoursRemaining }) => {
-        if (this.isDemoSeedActive()) return;
+        if (this.isDemoSeedActive() || this.isQuietHoursActive()) return;
         this.showToast(
-          `⏰ Sắp hết hạn (còn ${hoursRemaining}h): ${item.title}`,
+          `Sắp hết hạn (còn ${hoursRemaining} giờ): ${item.title}`,
           item.summary,
           item.id,
         );
@@ -36,9 +44,9 @@ export class WindowsToastSubscriber {
       this.eventBus.subscribe(
         'CAMPUS_CONFLICT_DETECTED',
         ({ date, detail, triggerItem }) => {
-          if (this.isDemoSeedActive()) return;
+          if (this.isDemoSeedActive() || this.isQuietHoursActive()) return;
           this.showToast(
-            `⚡ Cảnh báo chạy cơ sở ngày ${date}`,
+            `Cảnh báo lịch ở 2 cơ sở (${date})`,
             detail,
             triggerItem.id,
           );

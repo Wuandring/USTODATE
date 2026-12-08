@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { formatVietnamDateTimeShort } from '../../shared/date-utils';
 import { DEFAULT_TRUSTED_FB_AUTHORS } from '../../shared/hcmus-constants';
 import type { SecretUpdatePayload } from '../../shared/preload-api';
 import type {
   AppSettings,
+  FilterRuleNode,
   ItemCategory,
   SyncStatusOverview,
 } from '../../shared/types';
@@ -32,7 +34,58 @@ interface SettingsNotebookViewProps {
   onClearCachedItems: (
     mode: 'EXPIRED_ONLY' | 'ALL_SYNCED',
   ) => Promise<{ removedCount: number }>;
+  onExportCalendarIcs: () => Promise<{
+    ok: boolean;
+    count: number;
+    path?: string;
+    canceled?: boolean;
+  }>;
+  onExportDataBackup: () => Promise<{
+    ok: boolean;
+    path?: string;
+    canceled?: boolean;
+  }>;
   onRevealExtensionFolder: () => Promise<void>;
+}
+
+const DEFAULT_SELECTED_CATS: ItemCategory[] = [
+  'DRL',
+  'CHUYEN_DE',
+  'HOC_PHI',
+  'DEADLINE',
+  'LICH_THI',
+  'GIANG_VIEN',
+];
+const DEFAULT_FILTER_KEYWORDS =
+  'điểm rèn luyện, chuyên đề, đổi phòng, học phí, đăng ký học phần';
+
+function extractFilterUiState(rule: FilterRuleNode): {
+  categories: ItemCategory[];
+  keywords: string;
+} {
+  let categories: ItemCategory[] = [];
+  const keywordSet = new Set<string>();
+
+  const walk = (node: FilterRuleNode) => {
+    if (node.type === 'CATEGORY') {
+      categories = Array.from(new Set([...categories, ...node.categories]));
+    } else if (node.type === 'KEYWORD') {
+      node.keywords.forEach((k) => keywordSet.add(k));
+    } else if (node.type === 'AND' || node.type === 'OR') {
+      node.children.forEach(walk);
+    } else if (node.type === 'NOT') {
+      walk(node.child);
+    }
+  };
+  walk(rule);
+
+  return {
+    categories: categories.length > 0 ? categories : DEFAULT_SELECTED_CATS,
+    keywords:
+      keywordSet.size > 0
+        ? Array.from(keywordSet).join(', ')
+        : DEFAULT_FILTER_KEYWORDS,
+  };
 }
 
 const FILTER_CATEGORIES: Array<[ItemCategory, string]> = [
@@ -60,8 +113,11 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   onTestFitMoodle,
   onDisconnectChannel,
   onClearCachedItems,
+  onExportCalendarIcs,
+  onExportDataBackup,
   onRevealExtensionFolder,
 }) => {
+  const initialFilterState = extractFilterUiState(settings.customFilterRule);
   const [preferredCampus, setPreferredCampus] = useState(settings.preferredCampus);
   const [geminiKey, setGeminiKey] = useState('');
 
@@ -101,17 +157,10 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
   const [trustedAuthorsText, setTrustedAuthorsText] = useState(
     (settings.trustedFbAuthors ?? DEFAULT_TRUSTED_FB_AUTHORS).join('\n'),
   );
-  const [filterKeywords, setFilterKeywords] = useState(
-    'điểm rèn luyện, chuyên đề, đổi phòng, học phí, đăng ký học phần',
+  const [filterKeywords, setFilterKeywords] = useState(initialFilterState.keywords);
+  const [selectedCats, setSelectedCats] = useState<ItemCategory[]>(
+    initialFilterState.categories,
   );
-  const [selectedCats, setSelectedCats] = useState<ItemCategory[]>([
-    'DRL',
-    'CHUYEN_DE',
-    'HOC_PHI',
-    'DEADLINE',
-    'LICH_THI',
-    'GIANG_VIEN',
-  ]);
   const [statusNotice, setStatusNotice] = useState('');
 
   const flashNotice = (msg: string) => {
@@ -127,6 +176,27 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
 
   const getStatusFor = (src: string) =>
     syncStatus?.connectors.find((c) => c.source === src);
+
+  const renderChannelMeta = (src: string) => {
+    const st = getStatusFor(src);
+    if (!st) return null;
+    const parts: string[] = [];
+    if (st.lastSyncedAt) {
+      parts.push(`Cập nhật: ${formatVietnamDateTimeShort(st.lastSyncedAt)}`);
+    }
+    if ((st.cachedItemCount ?? 0) > 0) {
+      parts.push(`Đang lưu ${st.cachedItemCount} mục`);
+    }
+    if (parts.length === 0 && !st.lastError) return null;
+    return (
+      <div className="text-[11.5px] text-[var(--ink-muted)] flex flex-col gap-0.5">
+        {parts.length > 0 && <span className="font-mono-px">{parts.join(' · ')}</span>}
+        {st.lastError && st.connected && (
+          <span className="text-[var(--conflict-fg)]">{st.lastError}</span>
+        )}
+      </div>
+    );
+  };
 
   const normalizedFitUrl =
     fitMoodleUrl.trim().replace(/\/+$/, '') || FIT_MOODLE_URL;
@@ -379,6 +449,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
             <p className="text-[13px] text-[var(--ink-muted)] leading-relaxed">
               Bấm <strong className="text-[var(--ink-outline)]">Đăng nhập Moodle Trường</strong> để lấy deadline trực tiếp (không cần mã Token). Nếu lớp bạn không học trên trang này thì cứ bỏ qua.
             </p>
+            {renderChannelMeta('HCMUS_MOODLE')}
 
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -561,6 +632,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                       {fitMoodleTestMsg}
                     </p>
                   )}
+                  {renderChannelMeta('FIT_MOODLE')}
                 </div>
               )}
             </div>
@@ -577,8 +649,9 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                   </span>
                 </div>
                 <p className="text-[13px] text-[var(--ink-muted)] mt-1">
-                  Đăng nhập <code className="font-mono-px">@student.hcmus.edu.vn</code> (hỗ trợ xác nhận 2 bước). Khi vào hộp thư, app tự lọc thư từ giảng viên và phòng ban.
+                  Đăng nhập <code className="font-mono-px">@student.hcmus.edu.vn</code> (hỗ trợ xác nhận 2 bước) để lọc thư từ giảng viên và phòng ban.
                 </p>
+                {renderChannelMeta('OUTLOOK')}
                 {outlookStatusMsg && (
                   <p className="text-[12px] font-medium text-[var(--ink-outline)] mt-1.5">
                     {outlookStatusMsg}
@@ -620,6 +693,7 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                 <p className="text-[13px] text-[var(--ink-muted)] mt-1">
                   Đăng nhập Portal rồi mở qua mục <strong>Thời khóa biểu</strong>, <strong>Lịch thi</strong> và <strong>Bảng điểm</strong> để đưa lịch học, học phí và GPA về app.
                 </p>
+                {renderChannelMeta('HCMUS_PORTAL')}
                 {portalStatusMsg && (
                   <p className="text-[12px] font-medium text-[var(--ink-outline)] mt-1.5">
                     {portalStatusMsg}
@@ -742,8 +816,8 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
         {/* Column 2: Filters, Preferences & Data Cleanup */}
         <section className="px-panel p-4 md:p-5 lg:col-span-5 flex flex-col justify-between gap-3.5">
           <div className="flex flex-col gap-3.5">
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--line-subtle)]">
-              <h2 className="text-[18px] font-bold">Bộ lọc &amp; Thói quen dùng</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--line-subtle)]">
+              <h2 className="text-[17px] font-bold">Bộ lọc &amp; Thói quen</h2>
 
               <select
                 aria-label="Cơ sở học ưu tiên"
@@ -858,6 +932,22 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                   }
                 />
               </label>
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span>Tần suất tự cập nhật</span>
+                <select
+                  aria-label="Tần suất tự cập nhật"
+                  value={settings.syncIntervalMinutes}
+                  onChange={(e) =>
+                    void onSaveSettings({ syncIntervalMinutes: Number(e.target.value) })
+                  }
+                  className="px-input py-1 text-[12.5px]"
+                >
+                  <option value={10}>10 phút</option>
+                  <option value={15}>15 phút</option>
+                  <option value={30}>30 phút</option>
+                  <option value={60}>60 phút</option>
+                </select>
+              </label>
               <label className="flex items-center justify-between cursor-pointer">
                 <span>
                   Không làm phiền ban đêm ({settings.quietHoursStart}–{settings.quietHoursEnd})
@@ -870,6 +960,30 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
                   }
                 />
               </label>
+              {settings.quietHoursEnabled && (
+                <div className="flex items-center justify-end gap-2 text-[12.5px]">
+                  <span className="text-[var(--ink-muted)]">Từ</span>
+                  <input
+                    type="time"
+                    aria-label="Giờ bắt đầu yên lặng"
+                    value={settings.quietHoursStart}
+                    onChange={(e) =>
+                      void onSaveSettings({ quietHoursStart: e.target.value })
+                    }
+                    className="px-input py-0.5 text-[12px]"
+                  />
+                  <span className="text-[var(--ink-muted)]">đến</span>
+                  <input
+                    type="time"
+                    aria-label="Giờ kết thúc yên lặng"
+                    value={settings.quietHoursEnd}
+                    onChange={(e) =>
+                      void onSaveSettings({ quietHoursEnd: e.target.value })
+                    }
+                    className="px-input py-0.5 text-[12px]"
+                  />
+                </div>
+              )}
               <label className="flex items-center justify-between cursor-pointer">
                 <span>Hiển thị dữ liệu ví dụ để xem thử</span>
                 <input
@@ -880,12 +994,36 @@ export const SettingsNotebookView: React.FC<SettingsNotebookViewProps> = ({
               </label>
             </div>
 
-            {/* Clean Stale / Old Cached Data */}
+            {/* Backup & Cleanup */}
             <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2">
               <span className="text-[12.5px] font-semibold text-[var(--ink-muted)]">
-                Dọn dẹp dữ liệu cũ đã lưu
+                Sao lưu &amp; Dọn dữ liệu cũ
               </span>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await onExportCalendarIcs();
+                    if (!res.canceled && res.ok) {
+                      flashNotice(`Đã xuất ${res.count} sự kiện ra file .ics.`);
+                    }
+                  }}
+                  className="px-btn text-[12.5px]"
+                >
+                  Xuất lịch (.ics)
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await onExportDataBackup();
+                    if (!res.canceled && res.ok) {
+                      flashNotice('Đã lưu bản sao lưu JSON.');
+                    }
+                  }}
+                  className="px-btn text-[12.5px]"
+                >
+                  Sao lưu (.json)
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

@@ -29,7 +29,11 @@ import type {
   UnifiedAcademicItem,
   WeeklyClassSession,
 } from '../../shared/types';
-import { calculateTranscriptOverview } from '../connectors/GpaCalculator';
+import {
+  calculateTranscriptOverview,
+  convertScore10To4,
+  isNonGpaCourse,
+} from '../connectors/GpaCalculator';
 import {
   buildCanonicalMoodleExternalId,
   cleanMoodleTitle,
@@ -610,6 +614,17 @@ export class AcademicRepository {
     return this.getItemById(id);
   }
 
+  deleteItem(id: string): void {
+    this.deleteItemsByIds([id]);
+  }
+
+  markAllItemsRead(): number {
+    const res = this.dbManager.db
+      .prepare('UPDATE academic_items SET is_read = 1 WHERE is_read = 0')
+      .run();
+    return Number(res.changes ?? 0);
+  }
+
   // Weekly Classes
   replaceWeeklyClasses(
     classes: Array<WeeklyClassSession & { isDemo?: boolean }>,
@@ -618,7 +633,9 @@ export class AcademicRepository {
     if (isDemoOnly) {
       this.dbManager.db.prepare('DELETE FROM weekly_classes WHERE is_demo = 1').run();
     } else {
-      this.dbManager.db.prepare('DELETE FROM weekly_classes').run();
+      this.dbManager.db
+        .prepare("DELETE FROM weekly_classes WHERE id NOT LIKE 'manual-%'")
+        .run();
     }
     const stmt = this.dbManager.db.prepare(
       `INSERT OR REPLACE INTO weekly_classes (
@@ -673,7 +690,9 @@ export class AcademicRepository {
     if (isDemoOnly) {
       this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE is_demo = 1').run();
     } else {
-      this.dbManager.db.prepare('DELETE FROM exam_schedules').run();
+      this.dbManager.db
+        .prepare("DELETE FROM exam_schedules WHERE id NOT LIKE 'manual-%'")
+        .run();
     }
     const stmt = this.dbManager.db.prepare(
       `INSERT OR REPLACE INTO exam_schedules (
@@ -727,7 +746,9 @@ export class AcademicRepository {
     if (isDemoOnly) {
       this.dbManager.db.prepare('DELETE FROM course_grades WHERE is_demo = 1').run();
     } else {
-      this.dbManager.db.prepare('DELETE FROM course_grades').run();
+      this.dbManager.db
+        .prepare("DELETE FROM course_grades WHERE id NOT LIKE 'manual-%'")
+        .run();
     }
     const stmt = this.dbManager.db.prepare(
       `INSERT OR REPLACE INTO course_grades (
@@ -769,6 +790,179 @@ export class AcademicRepository {
       excludeReason: r.exclude_reason ? String(r.exclude_reason) : undefined,
     }));
     return calculateTranscriptOverview(courses);
+  }
+
+  upsertWeeklyClass(
+    cls: Omit<WeeklyClassSession, 'id'> & { id?: string },
+  ): WeeklyClassSession {
+    const id = cls.id ?? `manual-cls-${randomUUID().slice(0, 8)}`;
+    const startTime =
+      cls.startTime ||
+      HCMUS_PERIOD_SCHEDULE[cls.startPeriod]?.start ||
+      '07:30';
+    const endTime =
+      cls.endTime || HCMUS_PERIOD_SCHEDULE[cls.endPeriod]?.end || '11:00';
+    const courseCode = cls.courseCode.trim().toUpperCase();
+
+    this.dbManager.db
+      .prepare(
+        `INSERT INTO weekly_classes (
+          id, course_code, course_name, day_of_week, start_period, end_period,
+          start_time, end_time, room, campus, lecturer, semester, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ON CONFLICT(id) DO UPDATE SET
+          course_code = excluded.course_code,
+          course_name = excluded.course_name,
+          day_of_week = excluded.day_of_week,
+          start_period = excluded.start_period,
+          end_period = excluded.end_period,
+          start_time = excluded.start_time,
+          end_time = excluded.end_time,
+          room = excluded.room,
+          campus = excluded.campus,
+          lecturer = excluded.lecturer,
+          semester = excluded.semester,
+          is_demo = 0`,
+      )
+      .run(
+        id,
+        courseCode,
+        cls.courseName.trim(),
+        cls.dayOfWeek,
+        cls.startPeriod,
+        cls.endPeriod,
+        startTime,
+        endTime,
+        cls.room.trim(),
+        cls.campus,
+        cls.lecturer?.trim() || null,
+        cls.semester.trim() || 'Học kỳ hiện tại',
+      );
+
+    return {
+      ...cls,
+      id,
+      courseCode,
+      startTime,
+      endTime,
+    };
+  }
+
+  deleteWeeklyClass(id: string): void {
+    this.dbManager.db.prepare('DELETE FROM weekly_classes WHERE id = ?').run(id);
+  }
+
+  upsertExamSchedule(
+    exam: Omit<ExamScheduleItem, 'id'> & { id?: string },
+  ): ExamScheduleItem {
+    const id = exam.id ?? `manual-ex-${randomUUID().slice(0, 8)}`;
+    const courseCode = exam.courseCode.trim().toUpperCase();
+
+    this.dbManager.db
+      .prepare(
+        `INSERT INTO exam_schedules (
+          id, course_code, course_name, exam_date, start_time,
+          duration_minutes, room, campus, exam_type, notes, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ON CONFLICT(id) DO UPDATE SET
+          course_code = excluded.course_code,
+          course_name = excluded.course_name,
+          exam_date = excluded.exam_date,
+          start_time = excluded.start_time,
+          duration_minutes = excluded.duration_minutes,
+          room = excluded.room,
+          campus = excluded.campus,
+          exam_type = excluded.exam_type,
+          notes = excluded.notes,
+          is_demo = 0`,
+      )
+      .run(
+        id,
+        courseCode,
+        exam.courseName.trim(),
+        exam.examDate,
+        exam.startTime,
+        exam.durationMinutes ?? 90,
+        exam.room.trim(),
+        exam.campus,
+        exam.examType,
+        exam.notes?.trim() || null,
+      );
+
+    return {
+      ...exam,
+      id,
+      courseCode,
+    };
+  }
+
+  deleteExamSchedule(id: string): void {
+    this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE id = ?').run(id);
+  }
+
+  upsertCourseGrade(input: {
+    id?: string;
+    semester: string;
+    courseCode: string;
+    courseName: string;
+    credits: number;
+    score10: number;
+  }): TranscriptOverview {
+    const id = input.id ?? `manual-grade-${randomUUID().slice(0, 8)}`;
+    const courseCode = input.courseCode.trim().toUpperCase();
+    const courseName = input.courseName.trim();
+    const conv = convertScore10To4(input.score10);
+    const nonGpa = isNonGpaCourse(courseCode, courseName);
+
+    this.dbManager.db
+      .prepare(
+        `INSERT INTO course_grades (
+          id, semester, course_code, course_name, credits,
+          score_10, score_4, letter_grade, excluded_from_gpa, exclude_reason, is_demo
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+        ON CONFLICT(id) DO UPDATE SET
+          semester = excluded.semester,
+          course_code = excluded.course_code,
+          course_name = excluded.course_name,
+          credits = excluded.credits,
+          score_10 = excluded.score_10,
+          score_4 = excluded.score_4,
+          letter_grade = excluded.letter_grade,
+          excluded_from_gpa = excluded.excluded_from_gpa,
+          exclude_reason = excluded.exclude_reason,
+          is_demo = 0`,
+      )
+      .run(
+        id,
+        input.semester.trim() || 'Học kỳ hiện tại',
+        courseCode,
+        courseName,
+        input.credits,
+        input.score10,
+        conv.score4,
+        conv.letter,
+        nonGpa.excluded ? 1 : 0,
+        nonGpa.reason ?? null,
+      );
+
+    return this.getTranscriptOverview();
+  }
+
+  deleteCourseGrade(id: string): TranscriptOverview {
+    this.dbManager.db.prepare('DELETE FROM course_grades WHERE id = ?').run(id);
+    return this.getTranscriptOverview();
+  }
+
+  exportBackupSnapshot() {
+    return {
+      exportedAt: new Date().toISOString(),
+      appVersion: '1.0.0',
+      items: this.getFeedItems({ limit: 2000 }),
+      classes: this.getWeeklyClasses(),
+      exams: this.getExamSchedules(),
+      transcript: this.getTranscriptOverview(),
+      overrides: this.getScheduleOverrides(),
+    };
   }
 
   // Schedule Overrides (Đổi phòng, Báo nghỉ, Học bù, Chuyển Online)
@@ -1124,7 +1318,7 @@ export class AcademicRepository {
       syncIntervalMinutes: 15,
       geminiEnabled: true,
       hasGeminiApiKey: false,
-      useDemoData: true,
+      useDemoData: false,
       lecturerEmails: [...DEFAULT_OFFICIAL_SENDERS],
       pinnedFbGroups: [...DEFAULT_PINNED_FB_GROUPS],
       trustedFbAuthors: [...DEFAULT_TRUSTED_FB_AUTHORS],
