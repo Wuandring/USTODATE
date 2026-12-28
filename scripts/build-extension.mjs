@@ -169,11 +169,45 @@ function generateBrandBadgePng(size) {
   ]);
 }
 
+function buildIcoFromPngs(entries) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(entries.length, 4);
+
+  const dirEntries = [];
+  let offset = 6 + entries.length * 16;
+
+  for (const { size, png } of entries) {
+    const dir = Buffer.alloc(16);
+    dir[0] = size >= 256 ? 0 : size;
+    dir[1] = size >= 256 ? 0 : size;
+    dir[2] = 0;
+    dir[3] = 0;
+    dir.writeUInt16LE(1, 4);
+    dir.writeUInt16LE(32, 6);
+    dir.writeUInt32LE(png.length, 8);
+    dir.writeUInt32LE(offset, 12);
+    dirEntries.push(dir);
+    offset += png.length;
+  }
+
+  return Buffer.concat([header, ...dirEntries, ...entries.map((e) => e.png)]);
+}
+
 const iconsDir = resolve('extension/icons');
 mkdirSync(iconsDir, { recursive: true });
 for (const sz of [16, 48, 128]) {
   writeFileSync(resolve(iconsDir, `icon${sz}.png`), generateBrandBadgePng(sz));
 }
+
+const resourcesDir = resolve('resources');
+mkdirSync(resourcesDir, { recursive: true });
+writeFileSync(resolve(resourcesDir, 'icon.png'), generateBrandBadgePng(512));
+writeFileSync(
+  resolve(resourcesDir, 'icon.ico'),
+  buildIcoFromPngs([16, 32, 48, 64, 128, 256].map((size) => ({ size, png: generateBrandBadgePng(size) }))),
+);
 
 const tscScript = resolve('node_modules/typescript/bin/tsc');
 execFileSync(process.execPath, [tscScript, '-p', 'extension/tsconfig.json'], {
@@ -186,4 +220,4 @@ for (const file of ['content-fb.js', 'content-portal.js']) {
   const code = readFileSync(fullPath, 'utf8').replace(/\bexport\s*\{\s*\}\s*;?/g, '');
   writeFileSync(fullPath, `(function () {\n${code}\n})();\n`, 'utf8');
 }
-console.log('Extension compiled & brand PNG icons generated in extension/');
+console.log('Extension compiled & desktop/extension icons generated.');

@@ -191,7 +191,7 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
   ];
 
   return (
-    <section className="px-panel p-4 md:p-5">
+    <section className="px-panel p-3 xl:p-5">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <h1 className="text-[20px] font-bold tracking-tight">
@@ -226,14 +226,14 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
       </div>
 
       {/* Weekday Row */}
-      <div className="grid grid-cols-7 gap-2 mb-1.5 text-center text-[12.5px] font-semibold text-[var(--ink-muted)]">
+      <div className="grid grid-cols-7 gap-1 xl:gap-2 mb-1.5 text-center text-[12.5px] font-semibold text-[var(--ink-muted)]">
         {WEEKDAYS.map((w) => (
           <div key={w}>{w}</div>
         ))}
       </div>
 
       {/* Highlighted Pixel Grid */}
-      <div className="grid grid-cols-7 gap-2">
+      <div className="grid grid-cols-7 gap-1 xl:gap-2">
         {cells.map((cell) => {
           const isSelected = cell.date === selectedDate;
           const visibleMatch = cellMatchesLegend(cell, filterMode);
@@ -246,7 +246,7 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
             (cell.itemEntries?.length ?? cell.items.length);
 
           let cls =
-            'px-day-cell min-h-[86px] p-2 flex flex-col justify-between text-left';
+            'px-day-cell min-h-[72px] p-1 xl:min-h-[86px] xl:p-2 flex flex-col justify-between text-left';
           if (isSelected) cls += ' is-selected';
           else if (cell.isToday) cls += ' is-today';
 
@@ -275,7 +275,7 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
               }}
             >
               {/* Top Row: Day number + TODAY or Campus tag */}
-              <div className="flex items-center justify-between w-full gap-1">
+              <div className="flex flex-wrap items-center justify-between w-full gap-1">
                 <div className="flex items-center gap-1">
                   <span className="font-mono-px text-[14px] font-bold leading-none">
                     {cell.dayOfMonth}
@@ -326,14 +326,14 @@ export const LocketDeskCalendar: React.FC<LocketDeskCalendarProps> = ({
 
               {/* Bottom: Crisp Pixel Pips + Overflow Count */}
               <div className="flex items-center justify-between gap-1.5 min-h-[12px]">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
                   {pips.map((st) => (
                     <PixelPip key={st} type={st} size={10} />
                   ))}
                   {cell.hasCampusConflict && <PixelPip type="CONFLICT" size={10} />}
                 </div>
                 {cellItemTotal > 1 && (
-                  <span className="font-mono-px text-[10px] font-semibold text-[var(--ink-muted)] leading-none">
+                  <span className="shrink-0 font-mono-px text-[10px] font-semibold text-[var(--ink-muted)] leading-none">
                     +{cellItemTotal - 1}
                   </span>
                 )}

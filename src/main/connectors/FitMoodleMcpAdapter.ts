@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import type { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { RawAcademicItem } from '../../shared/types';
 import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { SecureCredentialStore } from '../storage/SecureCredentialStore';
@@ -28,10 +29,15 @@ export interface FitMoodleAuthConfig {
 }
 
 function resolveDefaultMcpEntry(): string {
+  const packagedEntry = process.resourcesPath
+    ? resolve(process.resourcesPath, 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js')
+    : '';
+  const moduleDir = typeof __dirname === 'string' ? __dirname : dirname(fileURLToPath(import.meta.url));
   const candidates = [
+    ...(packagedEntry ? [packagedEntry] : []),
     resolve(process.cwd(), 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js'),
-    resolve(__dirname, '..', '..', '..', 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js'),
-    resolve(__dirname, '..', '..', 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js'),
+    resolve(moduleDir, '..', '..', '..', 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js'),
+    resolve(moduleDir, '..', '..', 'vendor', 'fit-hcmus-mcp', 'dist', 'index.js'),
   ];
   for (const c of candidates) {
     if (existsSync(c)) return c;
@@ -132,7 +138,8 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     );
   }
 
-  private createTransport(auth: FitMoodleAuthConfig): StdioClientTransport {
+  private async createTransport(auth: FitMoodleAuthConfig): Promise<StdioClientTransport> {
+    const { StdioClientTransport } = await import('@modelcontextprotocol/sdk/client/stdio.js');
     const env: Record<string, string> = {};
     for (const [k, v] of Object.entries(process.env)) {
       if (v !== undefined) env[k] = v;
@@ -161,7 +168,8 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
    * Useful for health-checks and integration verification without Moodle credentials.
    */
   async listAvailableTools(): Promise<string[]> {
-    const transport = this.createTransport({});
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const transport = await this.createTransport({});
     const client = new Client(
       { name: 'ustodate-mcp-client', version: '1.0.0' },
       { capabilities: {} },
@@ -207,7 +215,8 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
       };
     }
 
-    const transport = this.createTransport(auth);
+    const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+    const transport = await this.createTransport(auth);
     const client = new Client(
       { name: 'ustodate-mcp-test', version: '1.0.0' },
       { capabilities: {} },
@@ -278,7 +287,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
       const res = await client.callTool({
         name: 'fit_call_moodle_ws',
         arguments: { wsfunction, params },
-      });
+      }, undefined, { timeout: 15000 });
       if (res.isError) return null;
       const text = extractMcpText(res);
       return JSON.parse(text) as T;
@@ -299,7 +308,8 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
     let mcpSucceeded = false;
 
     if (this.hasMcpCredentials(auth) && existsSync(this.serverEntryPath)) {
-      const transport = this.createTransport(auth);
+      const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
+      const transport = await this.createTransport(auth);
       const client = new Client(
         { name: 'ustodate-mcp-client', version: '1.0.0' },
         { capabilities: {} },
@@ -386,7 +396,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
         }>(client, 'core_calendar_get_action_events_by_timesort', {
           timesortfrom: nowSec - 86400,
           timesortto: nowSec + 45 * 86400,
-          limitnum: 30,
+          limitnum: 100,
         });
 
         if (eventsRes?.events) {
@@ -434,7 +444,6 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
           {},
         );
         if (siteInfo?.userid) {
-          mcpSucceeded = true;
           const notifRes = await this.callWsJson<{
             notifications?: Array<{
               id: number;
@@ -446,7 +455,7 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
             }>;
           }>(client, 'message_popup_get_popup_notifications', {
             useridto: siteInfo.userid,
-            limit: 15,
+            limit: 50,
             offset: 0,
           });
 
@@ -488,14 +497,17 @@ export class FitMoodleMcpAdapter implements ISourceConnector {
       }
     }
 
-    if (!mcpSucceeded && delegateOut?.skipReconcile) {
+    if (!mcpSucceeded && (!delegateOut || delegateOut.skipReconcile)) {
       return {
-        items: [],
+        items: dedupMoodleRawItems(items),
         skipReconcile: true,
-        notes: delegateOut.notes,
+        notes: delegateOut?.notes ?? 'Không tải được Moodle Khoa. Kiểm tra mã hoặc đăng nhập lại.',
       };
     }
 
-    return { items: dedupMoodleRawItems(items) };
+    return {
+      items: dedupMoodleRawItems(items),
+      ...(delegateOut?.notes ? { notes: delegateOut.notes, skipReconcile: true } : {}),
+    };
   }
 }

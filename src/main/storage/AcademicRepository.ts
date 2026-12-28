@@ -494,7 +494,29 @@ export class AcademicRepository {
     return this.getItemById(id)!;
   }
 
+  claimDeadlineReminders(now = Date.now()): UnifiedAcademicItem[] {
+    const db = this.dbManager.db;
+    const rows = db.prepare(`
+      SELECT a.* FROM academic_items a
+      LEFT JOIN deadline_reminders r ON r.item_id = a.id
+      WHERE a.is_demo = 0 AND a.deadline_at IS NOT NULL
+        AND julianday(a.deadline_at) > julianday(?)
+        AND julianday(a.deadline_at) <= julianday(?)
+        AND r.deadline_at IS NOT a.deadline_at
+      ORDER BY julianday(a.deadline_at)
+    `).all(new Date(now).toISOString(), new Date(now + 86400000).toISOString());
+    const mark = db.prepare('INSERT OR REPLACE INTO deadline_reminders VALUES (?, ?)');
+    return rows.map(row => {
+      mark.run(row.id, row.deadline_at);
+      return this.rowToItem(row);
+    });
+  }
+
   getFeedItems(options?: {
+    includeUnread?: boolean;
+    id?: string;
+    upcoming?: boolean;
+    now?: number;
     categories?: ItemCategory[];
     campuses?: CampusCode[];
     onlyImportant?: boolean;
@@ -503,6 +525,18 @@ export class AcademicRepository {
     const conditions: string[] = [];
     const params: unknown[] = [];
 
+    if (options?.id) {
+      conditions.push('id = ?');
+      params.push(options.id);
+    }
+    if (options?.upcoming) {
+      const now = options.now ?? Date.now();
+      conditions.push(`(julianday(deadline_at) BETWEEN julianday(?) AND julianday(?)
+        OR julianday(event_start_at) BETWEEN julianday(?) AND julianday(?))`);
+      const from = new Date(now).toISOString();
+      const until = new Date(now + 14 * 86400000).toISOString();
+      params.push(from, until, from, until);
+    }
     if (options?.categories && options.categories.length > 0) {
       conditions.push(
         `category IN (${options.categories.map(() => '?').join(', ')})`,
@@ -520,13 +554,23 @@ export class AcademicRepository {
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const limit = options?.limit ?? 100;
+    const limit = options?.limit ?? (options?.upcoming ? -1 : 100);
     params.push(limit);
 
+    if (options?.includeUnread && !where) {
+      // Keep the badge and filters complete even when new items exceed the feed limit.
+      return this.dbManager.db.prepare(`
+        SELECT * FROM academic_items WHERE is_read = 0 OR is_pinned = 1 OR id IN (
+          SELECT id FROM academic_items ORDER BY julianday(published_at) DESC LIMIT ?
+        )
+        ORDER BY is_pinned DESC, (is_important AND NOT is_read) DESC,
+                 julianday(published_at) DESC, priority_score DESC
+      `).all(limit).map(row => this.rowToItem(row));
+    }
     const rows = this.dbManager.db
       .prepare(
         `SELECT * FROM academic_items ${where}
-         ORDER BY is_pinned DESC, priority_score DESC, published_at DESC
+         ORDER BY is_pinned DESC, julianday(published_at) DESC, priority_score DESC
          LIMIT ?`,
       )
       .all(...params);
@@ -1102,7 +1146,18 @@ export class AcademicRepository {
     const lastDayOfMonth = new Date(year, month1Based, 0).getDate();
     const totalCells = startOffset + lastDayOfMonth > 35 ? 42 : 35;
 
-    const allItems = this.getFeedItems({ limit: 500 });
+    // Include older published notices with dates in this grid, regardless of feed rank.
+    const first = Date.UTC(year, month1Based - 1, 1 - startOffset, -7);
+    const from = new Date(first).toISOString();
+    const until = new Date(first + totalCells * 86400000 - 1).toISOString();
+    const allItems = this.dbManager.db.prepare(`
+      SELECT * FROM academic_items WHERE
+        julianday(deadline_at) BETWEEN julianday(?) AND julianday(?)
+        OR julianday(event_start_at) BETWEEN julianday(?) AND julianday(?)
+        OR (deadline_at IS NULL AND event_start_at IS NULL
+          AND julianday(published_at) BETWEEN julianday(?) AND julianday(?))
+      ORDER BY is_pinned DESC, priority_score DESC, published_at DESC
+    `).all(from, until, from, until, from, until).map(row => this.rowToItem(row));
     const allClasses = this.getWeeklyClasses();
     const allExams = this.getExamSchedules();
     const allOverrides = this.getScheduleOverrides();
@@ -1336,6 +1391,9 @@ export class AcademicRepository {
     }
 
     const parsed = JSON.parse(String(row.value_json)) as Partial<AppSettings>;
+    if (parsed.enableFitMoodle === undefined && (parsed.fitMoodleSessionConnected || parsed.fitMoodleIcsUrl || parsed.hasMoodleToken)) {
+      parsed.enableFitMoodle = true;
+    }
     return {
       ...defaults,
       ...parsed,
@@ -1397,13 +1455,16 @@ export class AcademicRepository {
   }
 
   /**
-   * Prunes stale unpinned non-demo items for a snapshot-based source (Moodle)
+   * Moodle pages and exports can be partial. Only prune past, unpinned items
    * that are no longer present in the latest synced snapshot.
    */
   reconcileSourceItems(source: SourceType, activeExternalIds: string[]): number {
     const rows = this.dbManager.db
       .prepare(
-        'SELECT id, external_id FROM academic_items WHERE source = ? AND is_demo = 0 AND is_pinned = 0',
+        `SELECT id, external_id FROM academic_items
+         WHERE source = ? AND is_demo = 0 AND is_pinned = 0
+           AND julianday(COALESCE(deadline_at, event_start_at, published_at)) < julianday('now')
+           AND (event_start_at IS NULL OR julianday(event_start_at) < julianday('now'))`,
       )
       .all(source);
     const activeSet = new Set(activeExternalIds);
@@ -1424,15 +1485,13 @@ export class AcademicRepository {
     this.dbManager.db.prepare('DELETE FROM sync_logs WHERE source = ?').run(source);
 
     if (source === 'HCMUS_PORTAL') {
-      const c1 = this.dbManager.db.prepare('DELETE FROM weekly_classes WHERE is_demo = 0').run();
-      const c2 = this.dbManager.db.prepare('DELETE FROM exam_schedules WHERE is_demo = 0').run();
-      const c3 = this.dbManager.db.prepare('DELETE FROM course_grades WHERE is_demo = 0').run();
-      const c4 = this.dbManager.db.prepare('DELETE FROM schedule_overrides WHERE is_demo = 0').run();
+      const c1 = this.dbManager.db.prepare("DELETE FROM weekly_classes WHERE is_demo = 0 AND id NOT LIKE 'manual-%'").run();
+      const c2 = this.dbManager.db.prepare("DELETE FROM exam_schedules WHERE is_demo = 0 AND id NOT LIKE 'manual-%'").run();
+      const c3 = this.dbManager.db.prepare("DELETE FROM course_grades WHERE is_demo = 0 AND id NOT LIKE 'manual-%'").run();
       removed +=
         Number(c1.changes ?? 0) +
         Number(c2.changes ?? 0) +
-        Number(c3.changes ?? 0) +
-        Number(c4.changes ?? 0);
+        Number(c3.changes ?? 0);
     }
     return removed;
   }
@@ -1443,14 +1502,14 @@ export class AcademicRepository {
   purgeCachedItems(mode: 'EXPIRED_ONLY' | 'ALL_SYNCED'): number {
     if (mode === 'ALL_SYNCED') {
       const rows = this.dbManager.db
-        .prepare('SELECT id FROM academic_items WHERE is_demo = 0 AND is_pinned = 0')
+        .prepare("SELECT id FROM academic_items WHERE is_demo = 0 AND is_pinned = 0 AND source <> 'MANUAL'")
         .all();
       return this.deleteItemsByIds(rows.map((r) => String(r.id)));
     }
 
     const todayKey = getTodayLocalKey();
     const rows = this.dbManager.db
-      .prepare('SELECT id, deadline_at, event_start_at FROM academic_items WHERE is_demo = 0 AND is_pinned = 0')
+      .prepare("SELECT id, deadline_at, event_start_at FROM academic_items WHERE is_demo = 0 AND is_pinned = 0 AND source <> 'MANUAL'")
       .all();
     const expiredIds: string[] = [];
     for (const r of rows) {

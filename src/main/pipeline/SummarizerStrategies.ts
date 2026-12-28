@@ -117,10 +117,10 @@ Hãy đọc kỹ thông báo (kể cả nội dung file đính kèm) và trả v
 Dữ liệu đầu vào:
 ${combinedBody}`;
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent`;
     const response = await this.fetchImpl(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
       signal: AbortSignal.timeout(12_000),
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
@@ -410,6 +410,7 @@ export class LocalHeuristicStrategy implements ISummarizerStrategy {
 
 export class FallbackSummarizerStrategy implements ISummarizerStrategy {
   readonly name = 'GEMINI_WITH_LOCAL_FALLBACK';
+  private retryAfter = 0;
 
   constructor(
     private readonly primary: GeminiFlashStrategy,
@@ -418,10 +419,12 @@ export class FallbackSummarizerStrategy implements ISummarizerStrategy {
   ) {}
 
   async summarize(input: SummarizerInput): Promise<SummarizationResult> {
-    if (this.isGeminiEnabled()) {
+    if (Date.now() >= this.retryAfter && this.isGeminiEnabled()) {
       try {
         return await this.primary.summarize(input);
       } catch (err) {
+        // Avoid delaying every queued source during an API outage.
+        this.retryAfter = Date.now() + 60000;
         console.warn(
           '[FallbackSummarizer] Gemini unavailable, falling back to local heuristic:',
           err instanceof Error ? err.message : err,

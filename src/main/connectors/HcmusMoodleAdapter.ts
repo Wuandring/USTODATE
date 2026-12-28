@@ -1,3 +1,4 @@
+import { withBackgroundWindow, delay, loadPage } from './BackgroundWindow';
 import { createRequire } from 'node:module';
 import type { RawAcademicItem } from '../../shared/types';
 import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
@@ -189,6 +190,7 @@ export function parseMoodleIcsCalendar(
 }
 
 interface HarvestedMoodleResult {
+  calendarRead?: boolean;
   loggedIn: boolean;
   courseCount: number;
   rawItems: RawAcademicItem[];
@@ -287,7 +289,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       return { loggedIn: false, courseCount: 0, rawItems: [] };
     }
     const url = win.webContents.getURL();
-    if (!url.startsWith('http') || url.includes('/login/')) {
+    if (!url.startsWith('http') || new URL(url).origin !== new URL(baseUrl).origin || url.includes('/login/')) {
       return { loggedIn: false, courseCount: 0, rawItems: [] };
     }
 
@@ -305,6 +307,9 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           const nowSec = Math.floor(Date.now() / 1000);
           let courses = [];
           let events = [];
+          let calendarRead = false;
+          let notifications = [];
+          const userId = Number(window.M.cfg.userid);
 
           // Normalize AJAX event URL (action.url / viewurl / url) and capture timeduration
           const pushAjaxEvents = (list) => {
@@ -338,13 +343,18 @@ export class HcmusMoodleAdapter implements ISourceConnector {
                 {
                   index: 1,
                   methodname: 'core_calendar_get_action_events_by_timesort',
-                  args: { timesortfrom: nowSec - 7 * 86400, timesortto: nowSec + 60 * 86400, limitnum: 40 }
+                  args: { timesortfrom: nowSec - 7 * 86400, timesortto: nowSec + 60 * 86400, limitnum: 100 }
                 },
                 {
                   index: 2,
                   methodname: 'core_calendar_get_calendar_upcoming_view',
                   args: { courseid: 1, categoryid: 0 }
-                }
+                },
+                ...(userId > 0 ? [{
+                  index: 3,
+                  methodname: 'message_popup_get_popup_notifications',
+                  args: { useridto: userId, limit: 50, offset: 0 }
+                }] : [])
               ])
             });
             if (ajaxRes.ok) {
@@ -352,10 +362,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
               if (arr?.[0]?.error === false && Array.isArray(arr[0]?.data?.courses)) {
                 courses = arr[0].data.courses;
               }
+              if (arr?.[3]?.error === false && Array.isArray(arr[3]?.data?.notifications)) {
+                notifications = arr[3].data.notifications;
+              }
               if (arr?.[1]?.error === false && Array.isArray(arr[1]?.data?.events)) {
+                calendarRead = true;
                 pushAjaxEvents(arr[1].data.events);
               }
               if (arr?.[2]?.error === false && Array.isArray(arr[2]?.data?.events)) {
+                calendarRead = true;
                 pushAjaxEvents(arr[2].data.events);
               }
             }
@@ -425,12 +440,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           if (bodyMatch) discoveredIcsUrl = bodyMatch[0];
 
           const courseCount = courses.length || document.querySelectorAll('.course-listitem, [data-region="course-content"], .dashboard-card').length;
-          return { loggedIn: true, courseCount, events, discoveredIcsUrl };
+          return { loggedIn: true, courseCount, events, discoveredIcsUrl, notifications, calendarRead: calendarRead || events.length > 0 };
         })();
       `)) as {
         loggedIn: boolean;
         courseCount: number;
         events?: MoodleEventCandidate[];
+        calendarRead: boolean;
+        notifications?: Array<{ id: number; subject?: string; smallmessage?: string;
+          fullmessagehtml?: string; timecreated: number; contexturl?: string }>;
         discoveredIcsUrl?: string;
       };
 
@@ -446,6 +464,17 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       const tagPrefix =
         effectiveSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
 
+      for (const n of payload.notifications ?? []) {
+        if (!n.id || !Number.isFinite(n.timecreated)) continue;
+        const title = decodeHtmlEntities(n.subject || 'Thông báo Moodle #' + n.id);
+        rawItems.push({
+          externalId: (effectiveSource === 'FIT_MOODLE' ? 'fit' : 'hcmus') + '-notif-' + n.id,
+          source: effectiveSource, title,
+          rawContent: stripHtmlTags(n.fullmessagehtml || n.smallmessage || title),
+          publishedAt: new Date(n.timecreated * 1000).toISOString(),
+          sourceUrl: n.contexturl || baseUrl, tags: [tagPrefix, 'Thông báo'],
+        });
+      }
       for (const ev of payload.events ?? []) {
         if (isNonDeadlineMoodleEvent(ev.eventtype, ev.name)) continue;
         const ts = resolveMoodleDeadlineEpochSec(ev);
@@ -488,6 +517,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       return {
         loggedIn: true,
         courseCount: payload.courseCount ?? 0,
+        calendarRead: payload.calendarRead,
         rawItems: dedupMoodleRawItems(rawItems),
         discoveredIcsUrl: payload.discoveredIcsUrl || undefined,
       };
@@ -696,12 +726,15 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       effectiveSource === 'FIT_MOODLE' ? 'Moodle Khoa CNTT' : 'Moodle Trường';
     const prefix = effectiveSource === 'FIT_MOODLE' ? 'fit' : 'hcmus';
     let anyStrategySucceeded = false;
+    let icsFailed = false;
+    let sessionIncomplete = false;
 
     // 1. Optional personal .ics calendar export URL
     if (cfg.icsUrl?.trim()) {
-      const icsItems = await this.fetchIcsItems(cfg.icsUrl, baseUrl);
-      anyStrategySucceeded = true;
-      for (const it of icsItems) {
+      const icsItems = await this.fetchIcsItems(cfg.icsUrl, baseUrl).catch(() => null);
+      icsFailed = icsItems === null;
+      anyStrategySucceeded = !icsFailed;
+      for (const it of icsItems ?? []) {
         if (!seenIds.has(it.externalId)) {
           seenIds.add(it.externalId);
           items.push(it);
@@ -778,7 +811,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
       }>('core_calendar_get_action_events_by_timesort', {
         timesortfrom: nowSec - 86400,
         timesortto: nowSec + 45 * 86400,
-        limitnum: 30,
+        limitnum: 100,
       }).catch(() => null);
 
       if (eventsData && !eventsData.exception) {
@@ -823,7 +856,6 @@ export class HcmusMoodleAdapter implements ISourceConnector {
         'core_webservice_get_site_info',
       ).catch(() => null);
       if (siteInfo && !siteInfo.exception && siteInfo.userid) {
-        anyStrategySucceeded = true;
         const notifData = await this.callRest<{
           notifications?: Array<{
             id: number;
@@ -835,7 +867,7 @@ export class HcmusMoodleAdapter implements ISourceConnector {
           }>;
         }>('message_popup_get_popup_notifications', {
           useridto: siteInfo.userid,
-          limit: 15,
+          limit: 50,
           offset: 0,
         }).catch(() => null);
 
@@ -864,56 +896,40 @@ export class HcmusMoodleAdapter implements ISourceConnector {
 
     // 3. Silent persisted browser-session harvest (zero residual windows)
     if (
-      items.length === 0 &&
+      (!cfg.token || !anyStrategySucceeded || icsFailed) &&
       cfg.sessionConnected &&
       Boolean(process.versions.electron)
     ) {
       try {
-        const electron = nodeRequire('electron') as typeof import('electron');
-        if (electron?.BrowserWindow) {
-          const hiddenWin = new electron.BrowserWindow({
-            show: false,
-            width: 1024,
-            height: 700,
-            webPreferences: {
-              partition: this.partition,
-              contextIsolation: true,
-              nodeIntegration: false,
-            },
-          });
-          try {
-            await hiddenWin.loadURL(`${baseUrl}/my/`);
-            await new Promise((r) => setTimeout(r, 3000));
-            const harvested = await this.harvestFromBrowserWindow(
-              hiddenWin,
-              baseUrl,
-            );
-            if (harvested.loggedIn) {
-              anyStrategySucceeded = true;
-            }
-            for (const it of harvested.rawItems) {
-              if (!seenIds.has(it.externalId)) {
-                seenIds.add(it.externalId);
-                items.push(it);
-              }
-            }
-          } finally {
-            if (!hiddenWin.isDestroyed()) hiddenWin.destroy();
+        sessionIncomplete = true;
+        await withBackgroundWindow(this.partition, async win => {
+          await loadPage(win, baseUrl + '/my/');
+          await delay(2500);
+          const harvested = await this.harvestFromBrowserWindow(win, baseUrl);
+          if (!harvested.loggedIn) return;
+          sessionIncomplete = !harvested.calendarRead;
+          if (harvested.calendarRead) anyStrategySucceeded = true;
+          for (const it of harvested.rawItems) {
+            if (!seenIds.has(it.externalId)) items.push(it);
           }
-        }
+        }, 35000);
       } catch {
-        // Non-fatal silent background check
+        // Preserve items from independent sources.
       }
     }
 
     if (!anyStrategySucceeded) {
       return {
-        items: [],
+        items: dedupMoodleRawItems(items),
         skipReconcile: true,
-        notes: 'Phiên Moodle chưa sẵn sàng hoặc đã hết hạn',
+        notes: icsFailed ? 'Không tải được link lịch Moodle. Kiểm tra mạng hoặc lấy lại URL.' : 'Phiên Moodle chưa sẵn sàng hoặc đã hết hạn',
       };
     }
 
-    return { items: dedupMoodleRawItems(items) };
+    return {
+      items: dedupMoodleRawItems(items),
+      ...(sessionIncomplete ? { notes: 'Chưa đọc được lịch từ phiên đăng nhập. Kiểm tra lại Moodle.', skipReconcile: true } : {}),
+      ...(icsFailed ? { notes: 'Không đọc được link lịch. Đã dùng kết nối Moodle khác.', skipReconcile: true } : {}),
+    };
   }
 }

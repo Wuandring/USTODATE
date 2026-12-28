@@ -102,15 +102,20 @@ describe('Manual CRUD, Clean Defaults, and iCalendar Exporter', () => {
     expect(repo.getExamSchedules()).toHaveLength(2);
     expect(repo.getTranscriptOverview().courses).toHaveLength(2);
 
+    expect(repo.clearSourceData('HCMUS_PORTAL')).toBe(3);
+    expect(repo.getWeeklyClasses()[0].id).toBe(manualClass.id);
+    expect(repo.getExamSchedules()[0].id).toBe(manualExam.id);
+    expect(repo.getTranscriptOverview().courses[0].id).toMatch(/^manual-grade-/);
+
     // 3. Delete manual records individually
     repo.deleteWeeklyClass(manualClass.id);
     repo.deleteExamSchedule(manualExam.id);
     const afterDeleteGrade = repo.deleteCourseGrade(
       tr.courses.find((c) => c.id.startsWith('manual-grade-'))!.id,
     );
-    expect(repo.getWeeklyClasses()).toHaveLength(1);
-    expect(repo.getExamSchedules()).toHaveLength(1);
-    expect(afterDeleteGrade.courses).toHaveLength(1);
+    expect(repo.getWeeklyClasses()).toHaveLength(0);
+    expect(repo.getExamSchedules()).toHaveLength(0);
+    expect(afterDeleteGrade.courses).toHaveLength(0);
 
     // 4. markAllItemsRead and deleteItem
     const saved = repo.upsertItem({
@@ -134,6 +139,14 @@ describe('Manual CRUD, Clean Defaults, and iCalendar Exporter', () => {
     });
     expect(repo.markAllItemsRead()).toBe(1);
     expect(repo.getItemById(saved.id)?.isRead).toBe(true);
+    const now = Date.parse('2026-12-15T00:00:00+07:00');
+    expect(repo.claimDeadlineReminders(now - 86400000)).toEqual([]);
+    expect(repo.claimDeadlineReminders(now).map(i => i.id)).toEqual([saved.id]);
+    expect(new AcademicRepository(dbManager).claimDeadlineReminders(now)).toEqual([]);
+    expect(repo.getFeedItems({ upcoming: true, now })).toHaveLength(1);
+    expect(repo.getFeedItems({ upcoming: true, now: now + 86400000 })).toEqual([]);
+    expect(repo.purgeCachedItems('ALL_SYNCED')).toBe(0);
+    expect(repo.getItemById(saved.id)).toBeDefined();
     repo.deleteItem(saved.id);
     expect(repo.getItemById(saved.id)).toBeUndefined();
   });

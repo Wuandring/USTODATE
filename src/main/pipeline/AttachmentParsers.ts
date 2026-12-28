@@ -1,7 +1,4 @@
 import { extname } from 'node:path';
-import mammoth from 'mammoth';
-import { extractText as extractPdfText } from 'unpdf';
-import * as XLSX from 'xlsx';
 
 const MAX_EXTRACTED_CHARS = 15_000;
 
@@ -26,6 +23,7 @@ export class PdfParserStrategy implements IAttachmentParserStrategy {
   }
 
   async extractText(buffer: Buffer): Promise<string> {
+    const { extractText: extractPdfText } = await import('unpdf');
     const { text } = await extractPdfText(new Uint8Array(buffer), {
       mergePages: true,
     });
@@ -46,6 +44,7 @@ export class DocxParserStrategy implements IAttachmentParserStrategy {
   }
 
   async extractText(buffer: Buffer): Promise<string> {
+    const { default: mammoth } = await import('mammoth');
     const res = await mammoth.extractRawText({ buffer });
     return (res.value ?? '').trim().slice(0, MAX_EXTRACTED_CHARS);
   }
@@ -66,6 +65,7 @@ export class ExcelParserStrategy implements IAttachmentParserStrategy {
   }
 
   async extractText(buffer: Buffer): Promise<string> {
+    const XLSX = await import('xlsx');
     const workbook = XLSX.read(buffer, { type: 'buffer' });
     const chunks: string[] = [];
     for (const sheetName of workbook.SheetNames.slice(0, 4)) {

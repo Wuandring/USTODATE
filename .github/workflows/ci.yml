@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies and build vendor/extension
+        run: |
+          npm ci
+          npm run setup
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run unit and integration tests
+        run: npm test
+
+      - name: Build production app and extension zip
+        run: |
+          npm run build
+          npm run pack:extension
+
+      - name: Run Electron hidden smoke test
+        run: npm run smoke:hidden
+
+      - name: Upload extension zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ustodate-extension-zip
+          path: dist/ustodate-extension.zip

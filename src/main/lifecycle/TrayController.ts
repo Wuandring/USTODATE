@@ -80,6 +80,12 @@ export function applyWindowsStartupSetting(openAtStartup: boolean): void {
         path: process.execPath,
         args: [app.getAppPath(), '--hidden'],
       });
+    } else if (process.platform === 'darwin') {
+      app.setLoginItemSettings({
+        openAtLogin: openAtStartup,
+        openAsHidden: true,
+        args: ['--hidden'],
+      });
     }
   } catch (err) {
     console.warn('[StartupSetting] Failed to apply login item settings:', err);

@@ -356,6 +356,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
 
     async getFeedItems(opts) {
       let list = getActiveItems();
+      if (opts?.id) list = list.filter(i => i.id === opts.id);
       if (opts?.categories?.length) {
         list = list.filter((i) => opts.categories!.includes(i.category));
       }
@@ -407,7 +408,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     async saveSecrets(payload) {
       settings = {
         ...settings,
-        ...(payload.geminiApiKey ? { hasGeminiApiKey: true } : {}),
+        ...(payload.geminiApiKey !== undefined ? { hasGeminiApiKey: Boolean(payload.geminiApiKey) } : {}),
         ...(payload.generalMoodleToken ? { hasGeneralMoodleToken: true } : {}),
         ...(payload.moodleToken ? { hasMoodleToken: true } : {}),
       };

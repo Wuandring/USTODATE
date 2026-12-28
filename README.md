@@ -42,13 +42,19 @@
 
 ## Kết nối các kênh của trường
 
-Mở tab **Cài đặt**:
+Mở **Cài đặt**, bấm vào từng dòng để xem hướng dẫn và thao tác. Mở dòng khác sẽ thu gọn dòng hiện tại. Trong **Nguồn tin**, dấu ✓ cho biết đã có lần đồng bộ thành công và lần kiểm tra gần nhất không báo lỗi. Nếu thấy **Cần kiểm tra**, mở dòng đó để đọc lỗi và xem lần thành công gần nhất. Các mục trong **Tùy chỉnh** đều không bắt buộc.
 
 1. **Moodle (`courses.hcmus.edu.vn` & tùy chọn Moodle Khoa):** Bấm **Đăng nhập Moodle Trường** (không cần token) hoặc dán link Xuất lịch `.ics` trong mục *Nâng cao*. Sinh viên khoa có Moodle riêng (như CNTT) tích thêm *Dùng thêm Moodle riêng của Khoa*.
 2. **Outlook (`@student.hcmus.edu.vn`):** Bấm **Đăng nhập Outlook**, hoàn tất xác thực 2 bước Microsoft và chờ hộp thư tải xong vài giây.
-3. **Portal Sinh viên:** Bấm **Đăng nhập Portal**, mở lần lượt *Thời khóa biểu*, *Lịch thi* và *Bảng điểm* để đồng bộ về tab **Học vụ**.
-4. **Chrome/Edge Extension (Group Facebook & Đẩy nhanh Portal/Moodle):** Bấm **Mở thư mục tiện ích**, vào `chrome://extensions`, bật **Developer mode**, chọn **Load unpacked** trỏ tới thư mục `extension/`, sau đó nhập mã ghép nối từ app (mặc định `ustodate-local-47821`).
-5. **Tóm tắt dài với Gemini AI (tùy chọn):** Mặc định app tự tóm tắt cục bộ không cần mạng. Có thể dán API key miễn phí từ Google AI Studio nếu muốn tóm tắt văn bản dài chi tiết hơn.
+3. **Portal Sinh viên** Bấm **Đăng nhập Portal** và đợi app nhận ra menu học vụ. Đóng cửa sổ để app tự tìm các trang thời khóa biểu, lịch thi, bảng điểm và học phí.
+4. **Nhóm Facebook** Dán link trang chủ từng nhóm trong Cài đặt, mỗi dòng một link. Chọn **Lưu nhóm và đăng nhập Facebook**, đợi app nhận bài đầu tiên rồi đóng cửa sổ. Chỉ các nhóm được chọn mới được app kiểm tra nền. Tiện ích trình duyệt là tùy chọn.
+5. **Tin FIT** Bật **Tự lấy tin công khai Khoa CNTT**. Moodle Khoa dùng kết nối riêng trong mục 1.
+6. **Tiện ích Chrome/Edge** Mở thư mục tiện ích, bật chế độ nhà phát triển tại `chrome://extensions` hoặc `edge://extensions`, chọn **Load unpacked** và thư mục chứa manifest.json. Bấm **Chép mã ghép nối** trong app. Dán vào tiện ích, chọn **Lưu cấu hình** rồi **Kiểm tra kết nối**.
+7. **Gemini tùy chọn** Mở Google AI Studio từ Cài đặt, chọn dự án và tạo API key. Dán vào ô Gemini rồi bấm **Lưu khóa**. Dữ liệu văn bản có thể được gửi đến Google và có thể phát sinh phí.
+
+Sau khi liên kết, giữ app dưới khay hệ thống. App kiểm tra khi khởi động, khi máy thức dậy và định kỳ (mặc định 15 phút). Nguồn báo lỗi được thử lại sau 2 phút. Giờ yên lặng vẫn đồng bộ dữ liệu. Khi thấy **Chưa cập nhật đủ**, mở **Cài đặt** để xem nguồn bị ảnh hưởng. Hết phiên hoặc yêu cầu xác thực bổ sung cần đăng nhập lại.
+
+Xem [hướng dẫn kết nối, độ phủ nguồn tin và kết quả đo chạy nền](./docs/KIEM_TRA_USTODATE.md). Trong app, mở **Nâng cao** dưới từng Moodle để xem cách lấy link lịch hoặc token.
 
 ---
 
@@ -59,14 +65,18 @@ Mở tab **Cài đặt**:
 
 ---
 
-## Lệnh kiểm tra & Tài liệu bàn giao
+## Đóng gói bộ cài & Kiểm thử
 
 ```powershell
 npm run typecheck
 npm test
 npm run build
+npm run pack:extension   # Tạo dist/ustodate-extension.zip để dùng hoặc đẩy lên Store
+npm run dist:win         # Đóng gói file cài đặt Windows (.exe NSIS + portable) vào release/
 npm run smoke:hidden
+node scripts/test-background.mjs  # Kiểm tra 4 nguồn bằng trang mô phỏng trong Electron
 ```
 
-- Các gói công việc phát hành & mở rộng ngoài phạm vi dev Windows local (đóng gói/ký số Windows & macOS, đẩy Store cho Extension, kiểm thử thực địa đa khoa, xin API phía trường) được phân công rõ theo vai trò tại [NEW_TASK_PACKAGES.md](./NEW_TASK_PACKAGES.md).
+- Các gói công việc còn lại chia cho nhóm 4 thành viên (phát hành GitHub Releases, đẩy Edge Add-ons 0đ, kiểm thử thực địa đa khoa, tổng hợp phản hồi Group FB) được tổng hợp tại [NEW_TASK_PACKAGES.md](./NEW_TASK_PACKAGES.md).
+- Chính sách quyền riêng tư song ngữ xem tại [docs/PRIVACY_POLICY.md](./docs/PRIVACY_POLICY.md).
 - Phát hành theo giấy phép [MIT](./LICENSE).

@@ -46,6 +46,10 @@ export interface UstodateBridgeApi {
   getMonthCalendar(year: number, month1Based: number): Promise<CalendarDayCell[]>;
   searchItems(options: SearchFilterOptions): Promise<SearchHit[]>;
   getFeedItems(options?: {
+    includeUnread?: boolean;
+    id?: string;
+    upcoming?: boolean;
+    now?: number;
     categories?: ItemCategory[];
     campuses?: CampusCode[];
     onlyImportant?: boolean;
@@ -63,7 +67,7 @@ export interface UstodateBridgeApi {
   triggerSyncAll(): Promise<SyncStatusOverview>;
   getSyncStatus(): Promise<SyncStatusOverview>;
   openInteractiveAuth(
-    channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK',
+    channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK' | 'FACEBOOK',
   ): Promise<{ ok: boolean; message: string }>;
   ingestLocalFiles(
     filePaths: string[],

@@ -21,7 +21,6 @@ import { PixelCoffeeMug, PixelPinFlag } from './PixelSprites';
 
 interface DayCardStackProps {
   dayCell: CalendarDayCell | undefined;
-  upcomingFocusItems?: UnifiedAcademicItem[];
   isFirstRunEmpty?: boolean;
   onOpenSettings?: () => void;
   onEnableDemo?: () => void;
@@ -37,7 +36,6 @@ interface DayCardStackProps {
     roomDetails?: { newRoom?: string; newCampus?: CampusCode },
   ) => void;
   onRemoveOverride: (overrideId: string) => void;
-  onJumpToDate?: (dateStr: string) => void;
 }
 
 function formatViDateHeading(dateStr: string): string {
@@ -181,7 +179,6 @@ function formatOverrideLabel(ovr: ScheduleOverrideItem): string {
 
 export const DayCardStack: React.FC<DayCardStackProps> = ({
   dayCell,
-  upcomingFocusItems = [],
   isFirstRunEmpty = false,
   onOpenSettings,
   onEnableDemo,
@@ -192,7 +189,6 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
   onTogglePin,
   onQuickOverrideClass,
   onRemoveOverride,
-  onJumpToDate,
 }) => {
   const [editingRoomClassId, setEditingRoomClassId] = useState<string | null>(null);
   const [roomInput, setRoomInput] = useState('');
@@ -228,15 +224,6 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
 
   const totalCount =
     dayCell.classes.length + dayCell.exams.length + entries.length;
-
-  const entryItemIds = new Set(entries.map((e) => e.item.id));
-  const nearbyUpcoming =
-    totalCount === 0
-      ? upcomingFocusItems
-          .slice(1) // index 0 is already displayed in the top urgent alert banner
-          .filter((it) => !entryItemIds.has(it.id))
-          .slice(0, 2)
-      : [];
 
   const handleSaveManual = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -427,7 +414,7 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
         <div className="py-8 flex flex-col items-center text-center text-[14px] text-[var(--ink-muted)] px-notebook-rule rounded-[4px]">
           <PixelCoffeeMug size={30} />
           <p className="font-semibold text-[var(--ink-outline)] mt-2">
-            Hôm nay trống lịch học và chưa có hạn nộp nào
+            {dayCell.isToday ? 'Hôm nay' : 'Ngày này'} chưa có lịch học hay hạn nộp
           </p>
           <p className="mt-1 text-[13px] max-w-xs">
             Bạn có thể kéo thả file PDF, Word, Excel vào cửa sổ hoặc bấm + Thêm việc ở góc trên.
@@ -766,37 +753,6 @@ export const DayCardStack: React.FC<DayCardStackProps> = ({
           </article>
         );
       })}
-
-      {/* Focus block: Upcoming deadlines within next few days */}
-      {nearbyUpcoming.length > 0 && (
-        <div className="pt-2 border-t border-[var(--line-subtle)] flex flex-col gap-2">
-          <p className="text-[12.5px] font-semibold text-[var(--ink-muted)]">
-            Sắp tới hạn trong vài ngày tới
-          </p>
-          {nearbyUpcoming.map((up) => {
-            const target = toVietnamDateKey(
-              up.deadlineAt ?? up.eventStartAt ?? up.publishedAt,
-            );
-            return (
-              <div
-                key={up.id}
-                className="px-3 py-2 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex items-center justify-between gap-2 text-[13px]"
-              >
-                <span className="truncate font-medium">{up.title}</span>
-                {onJumpToDate && (
-                  <button
-                    type="button"
-                    onClick={() => onJumpToDate(target)}
-                    className="font-mono-px text-[12px] font-semibold underline shrink-0 cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
-                  >
-                    {formatVietnamDateShort(target)}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
     </section>
   );
 };

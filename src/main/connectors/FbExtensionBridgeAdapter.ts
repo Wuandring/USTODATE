@@ -7,10 +7,8 @@ import {
 import type { IngestionPipeline } from '../pipeline/IngestionPipeline';
 import type { AcademicRepository } from '../storage/AcademicRepository';
 import {
-  parsePortalExamsHtml,
-  parsePortalGradesHtml,
-  parsePortalTimetableHtml,
-  parsePortalTuitionHtml,
+  parsePortalSnapshot,
+  storePortalSnapshot,
 } from './HcmusPortalAdapter';
 import {
   buildCanonicalMoodleExternalId,
@@ -190,35 +188,16 @@ export class FbExtensionBridgeAdapter {
         if (req.method === 'POST' && url.pathname === '/api/ingest/portal-snapshot') {
           const rawBody = await readJsonBody(req);
           const payload = PortalSnapshotSchema.parse(rawBody);
-          let imported = 0;
-
-          if (payload.kind === 'TIMETABLE' || payload.kind === 'AUTO') {
-            const classes = parsePortalTimetableHtml(
-              payload.html,
-              payload.semester,
-            );
-            if (classes.length > 0) {
-              this.repo.replaceWeeklyClasses(classes, false);
-              imported += classes.length;
-            }
+          const snapshot = parsePortalSnapshot(payload.html, payload.semester);
+          if (payload.kind !== 'AUTO') {
+            if (payload.kind !== 'TIMETABLE') snapshot.classes = [];
+            if (payload.kind !== 'EXAMS') snapshot.exams = [];
+            if (payload.kind !== 'GRADES') snapshot.grades = [];
           }
-          if (payload.kind === 'EXAMS' || payload.kind === 'AUTO') {
-            const exams = parsePortalExamsHtml(payload.html);
-            if (exams.length > 0) {
-              this.repo.replaceExamSchedules(exams, false);
-              imported += exams.length;
-            }
-          }
-          if (payload.kind === 'GRADES' || payload.kind === 'AUTO') {
-            const grades = parsePortalGradesHtml(payload.html, payload.semester);
-            if (grades.length > 0) {
-              this.repo.replaceCourseGrades(grades, false);
-              imported += grades.length;
-            }
-          }
+          storePortalSnapshot(this.repo, snapshot);
+          let imported = snapshot.classes.length + snapshot.exams.length + snapshot.grades.length;
           if (payload.kind === 'AUTO') {
-            const tuition = parsePortalTuitionHtml(payload.html);
-            for (const item of tuition) {
+            for (const item of snapshot.tuition) {
               const ctx = await this.pipeline.ingest(item);
               if (!ctx.shouldStop) imported++;
             }

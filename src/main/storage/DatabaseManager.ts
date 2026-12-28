@@ -109,6 +109,18 @@ export class DatabaseManager {
         is_demo INTEGER NOT NULL DEFAULT 0
       );
 
+      UPDATE OR IGNORE academic_items SET source = 'FIT_WEB'
+        WHERE source = 'HCMUS_WEB' AND external_id LIKE 'fitweb-%';
+
+      CREATE INDEX IF NOT EXISTS idx_live_deadline
+        ON academic_items(julianday(deadline_at))
+        WHERE is_demo = 0 AND deadline_at IS NOT NULL;
+
+      CREATE TABLE IF NOT EXISTS deadline_reminders (
+        item_id TEXT PRIMARY KEY REFERENCES academic_items(id) ON DELETE CASCADE,
+        deadline_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS sync_logs (
         source TEXT PRIMARY KEY,
         label TEXT NOT NULL,

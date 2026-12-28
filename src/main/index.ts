@@ -1,4 +1,7 @@
-import { app, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
+import { FacebookGroupAdapter } from './connectors/FacebookGroupAdapter';
+import { closeBackgroundWindow } from './connectors/BackgroundWindow';
+import { facebookGroups } from '../shared/facebook';
+import { app, powerMonitor, dialog, globalShortcut, ipcMain, session, shell } from 'electron';
 import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -110,29 +113,25 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     vault,
     () => getCurrentSettings().moodleUsername,
     undefined,
-    () =>
-      Boolean(
-        getCurrentSettings().enableFitMoodle ||
-          vault.hasSecret('moodleToken') ||
-          getCurrentSettings().fitMoodleSessionConnected ||
-          getCurrentSettings().fitMoodleIcsUrl,
-      ),
+    () => Boolean(repo.getSettings().enableFitMoodle),
     () => ({
       baseUrl: getCurrentSettings().fitMoodleUrl ?? 'https://courses.fit.hcmus.edu.vn',
       icsUrl: getCurrentSettings().fitMoodleIcsUrl,
       sessionConnected: getCurrentSettings().fitMoodleSessionConnected,
     }),
   );
-  const webFeeds = new HcmusWebFeedAdapter(() =>
-    Boolean(getCurrentSettings().enableFitMoodle),
+  const facebook = new FacebookGroupAdapter(() => repo.getSettings());
+  const webFeeds = new HcmusWebFeedAdapter();
+  const fitNews = webFeeds.fitConnector(() =>
+    Boolean(repo.getSettings().fitNewsEnabled ?? repo.getSettings().enableFitMoodle),
   );
   const portalAdapter = new HcmusPortalAdapter(
     repo,
-    () => Boolean(getCurrentSettings().portalSessionConnected),
+    () => Boolean(repo.getSettings().portalSessionConnected),
   );
   const outlookAdapter = new OutlookMailAdapter(
     pipeline,
-    () => Boolean(getCurrentSettings().outlookSessionConnected),
+    () => Boolean(repo.getSettings().outlookSessionConnected),
   );
 
   const bridge = new FbExtensionBridgeAdapter(
@@ -150,7 +149,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
   );
 
   const coordinator = new SyncCoordinator(
-    [hcmusMoodle, webFeeds, portalAdapter, outlookAdapter, fitMoodle],
+    [webFeeds, hcmusMoodle, fitMoodle, outlookAdapter, portalAdapter, fitNews, facebook],
     pipeline,
     repo,
     eventBus,
@@ -166,6 +165,7 @@ function buildAppServices(dbPath: string, vaultPath: string) {
     windowManager,
     pipeline,
     portalAdapter,
+    facebook,
     outlookAdapter,
     hcmusMoodle,
     fitMoodle,
@@ -190,6 +190,28 @@ async function runHeadlessSmokeTest(): Promise<void> {
     const port = await services.bridge.start(0);
     if (port <= 0) {
       throw new Error('Bridge failed to bind');
+    }
+
+    if (process.argv.includes('--profile-idle')) {
+      services.coordinator.startScheduler();
+      try {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        app.getAppMetrics();
+        const samples = [];
+        for (let i = 0; i < 12; i++) {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          const metrics = app.getAppMetrics();
+          samples.push({
+            processes: metrics.length,
+            cpu: metrics.reduce((sum, m) => sum + m.cpu.percentCPUUsage, 0),
+            privateMiB: metrics.reduce((sum, m) => sum + (m.memory.privateBytes ?? 0), 0) / 1024,
+            workingMiB: metrics.reduce((sum, m) => sum + m.memory.workingSetSize, 0) / 1024,
+          });
+        }
+        console.log('IDLE_PROFILE', JSON.stringify(samples));
+      } finally {
+        services.coordinator.stopScheduler();
+      }
     }
 
     // 3. Ingest item through pipeline + verify SQLite FTS5 Vietnamese Smart Search
@@ -387,6 +409,11 @@ app.whenReady().then(async () => {
     IPC_CHANNELS.UPDATE_SETTINGS,
     (_e, patch: Partial<AppSettings>) => {
       const normalizedPatch: Partial<AppSettings> = { ...patch };
+      if (patch.facebookGroupUrls) {
+        const urls = facebookGroups(patch.facebookGroupUrls);
+        if (patch.facebookGroupUrls.length && !urls.length) throw new Error('Link nhóm không hợp lệ');
+        normalizedPatch.facebookGroupUrls = urls;
+      }
       if (
         normalizedPatch.generalMoodleIcsUrl
           ?.toLowerCase()
@@ -402,6 +429,9 @@ app.whenReady().then(async () => {
       if (normalizedPatch.openAtStartup !== undefined) {
         applyWindowsStartupSetting(normalizedPatch.openAtStartup);
         trayController?.refreshMenu();
+      }
+      if (normalizedPatch.fitNewsEnabled || normalizedPatch.enableFitMoodle || normalizedPatch.fitMoodleIcsUrl || normalizedPatch.generalMoodleIcsUrl) {
+        services.coordinator.requestSync();
       }
       if (normalizedPatch.syncIntervalMinutes !== undefined) {
         services.coordinator.startScheduler();
@@ -427,10 +457,14 @@ app.whenReady().then(async () => {
       }
       if (payload.generalMoodleToken !== undefined) {
         services.vault.setSecret('generalMoodleToken', payload.generalMoodleToken);
-        if (payload.generalMoodleToken.trim()) disableDemoOnRealConnect();
+        if (payload.generalMoodleToken.trim()) {
+          disableDemoOnRealConnect();
+          services.coordinator.requestSync();
+        }
       }
       if (payload.moodleToken !== undefined && payload.moodleToken.trim()) {
         disableDemoOnRealConnect();
+        services.coordinator.requestSync();
       }
       return services.getCurrentSettings();
     },
@@ -464,7 +498,16 @@ app.whenReady().then(async () => {
 
   ipcMain.handle(
     IPC_CHANNELS.OPEN_INTERACTIVE_AUTH,
-    async (_e, channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK') => {
+    async (_e, channel: 'MOODLE' | 'FIT_MOODLE' | 'PORTAL' | 'OUTLOOK' | 'FACEBOOK') => {
+      if (channel === 'FACEBOOK') {
+        const result = await services.facebook.signIn();
+        if (result.ok) {
+          disableDemoOnRealConnect();
+          services.repo.saveSettings({ ...services.getCurrentSettings(), facebookSessionConnected: true });
+          services.coordinator.requestSync();
+        }
+        return result;
+      }
       if (channel === 'MOODLE') {
         const res = await services.hcmusMoodle.openInteractiveMoodleWindow(
           services.pipeline,
@@ -479,7 +522,10 @@ app.whenReady().then(async () => {
             services.repo.reconcileSourceItems('HCMUS_MOODLE', activeIds);
           },
         );
-        if (res.ok) disableDemoOnRealConnect();
+        if (res.ok) {
+          disableDemoOnRealConnect();
+          services.coordinator.requestSync();
+        }
         emitDomainRefresh();
         return { ok: res.ok, message: res.message };
       }
@@ -498,7 +544,10 @@ app.whenReady().then(async () => {
             services.repo.reconcileSourceItems('FIT_MOODLE', activeIds);
           },
         );
-        if (res.ok) disableDemoOnRealConnect();
+        if (res.ok) {
+          disableDemoOnRealConnect();
+          services.coordinator.requestSync();
+        }
         emitDomainRefresh();
         return { ok: res.ok, message: res.message };
       }
@@ -514,6 +563,7 @@ app.whenReady().then(async () => {
           },
           services.pipeline,
         );
+        if (res.synced) services.coordinator.requestSync();
         return { ok: res.synced, message: res.message };
       }
       const res = await services.outlookAdapter.openInteractiveOutlookWindow(
@@ -533,6 +583,7 @@ app.whenReady().then(async () => {
           ...services.getCurrentSettings(),
           outlookSessionConnected: true,
         });
+        services.coordinator.requestSync();
         emitDomainRefresh();
       }
       return { ok: res.ok, message: res.message };
@@ -587,9 +638,11 @@ app.whenReady().then(async () => {
         FIT_MOODLE: 'persist:hcmus-moodle-fit',
         OUTLOOK: 'persist:hcmus-outlook',
         HCMUS_PORTAL: 'persist:hcmus-portal',
+        FB_GROUP: 'persist:ustodate-facebook',
       };
       const partition = partitionByChannel[channel];
       if (partition) {
+        closeBackgroundWindow(partition);
         await session.fromPartition(partition).clearStorageData().catch(() => {});
       }
 
@@ -617,13 +670,16 @@ app.whenReady().then(async () => {
           enableFitMoodle: false,
         });
       } else if (channel === 'OUTLOOK') {
+        services.outlookAdapter.clearSession();
         services.repo.saveSettings({ ...cur, outlookSessionConnected: false });
       } else if (channel === 'HCMUS_PORTAL') {
+        services.portalAdapter.clearSession();
         services.repo.saveSettings({ ...cur, portalSessionConnected: false });
       } else if (channel === 'FB_GROUP') {
         services.repo.saveSettings({
           ...cur,
-          extensionPairToken: `ustodate-local-${EXTENSION_BRIDGE_PORT}`,
+          facebookSessionConnected: false,
+          facebookGroupUrls: [],
         });
       }
 
@@ -647,7 +703,9 @@ app.whenReady().then(async () => {
   );
 
   ipcMain.handle(IPC_CHANNELS.REVEAL_EXTENSION_FOLDER, async () => {
-    const extPath = resolve(app.getAppPath(), 'extension');
+    const extPath = app.isPackaged
+      ? join(process.resourcesPath, 'extension')
+      : resolve(app.getAppPath(), 'extension');
     await shell.openPath(extPath);
   });
 
@@ -806,8 +864,12 @@ app.whenReady().then(async () => {
     return { ok: true, path: picked.filePath };
   });
 
-  // Start periodic sync scheduler
   services.coordinator.startScheduler();
+  services.coordinator.requestSync();
+  powerMonitor.on('resume', () => {
+    services.coordinator.checkDeadlines();
+    services.coordinator.requestSync();
+  });
 
   // Zero-Window Daemon rule: only open UI if NOT launched with --hidden
   if (!isHiddenBoot) {

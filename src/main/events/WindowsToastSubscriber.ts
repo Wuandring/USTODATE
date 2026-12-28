@@ -1,3 +1,4 @@
+import { formatVietnamDateTimeShort } from '../../shared/date-utils';
 import { Notification } from 'electron';
 import { CATEGORY_LABELS_VI } from '../../shared/hcmus-constants';
 import type { DomainEventBus } from '../events/DomainEventBus';
@@ -16,6 +17,14 @@ export class WindowsToastSubscriber {
     this.stop();
 
     this.unsubscribers.push(
+      this.eventBus.subscribe('PORTAL_UPDATED', ({ changes }) => {
+        if (!this.isQuietHoursActive()) this.showToast('Portal có cập nhật', changes.join(' • '), '');
+      }),
+      this.eventBus.subscribe('SYNC_WARNING', ({ labels }) => {
+        if (!this.isQuietHoursActive()) {
+          this.showToast('Có thể thiếu tin · Kiểm tra Cài đặt', labels.join(', '), '');
+        }
+      }),
       this.eventBus.subscribe('ITEM_INGESTED', ({ item, isNew }) => {
         if (
           !isNew ||
@@ -25,6 +34,9 @@ export class WindowsToastSubscriber {
         ) {
           return;
         }
+        // The scheduler sends one dedicated reminder for imminent deadlines.
+        const remaining = Date.parse(item.deadlineAt ?? '') - Date.now();
+        if (remaining > 0 && remaining <= 86400000) return;
         const cat = CATEGORY_LABELS_VI[item.category] ?? item.category;
         const campus = item.campus !== 'UNKNOWN' ? ` · ${item.campus}` : '';
         this.showToast(
@@ -33,10 +45,10 @@ export class WindowsToastSubscriber {
           item.id,
         );
       }),
-      this.eventBus.subscribe('URGENT_DEADLINE', ({ item, hoursRemaining }) => {
+      this.eventBus.subscribe('URGENT_DEADLINE', ({ item }) => {
         if (this.isDemoSeedActive() || this.isQuietHoursActive()) return;
         this.showToast(
-          `Sắp hết hạn (còn ${hoursRemaining} giờ): ${item.title}`,
+          `Sắp hết hạn (${formatVietnamDateTimeShort(item.deadlineAt!)}): ${item.title}`,
           item.summary,
           item.id,
         );

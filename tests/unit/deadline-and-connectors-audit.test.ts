@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { SyncCoordinator } from '../../src/main/connectors/SyncCoordinator';
+import { upcomingAgenda } from '../../src/renderer/lib/upcoming';
 import { FbExtensionBridgeAdapter } from '../../src/main/connectors/FbExtensionBridgeAdapter';
 import {
   HcmusMoodleAdapter,
@@ -31,6 +33,50 @@ describe('Deadline Accuracy, Moodle accessexception Fallback & Portal/Extension 
     bridge = null;
     dbManager?.close();
     dbManager = null;
+  });
+
+  it('keeps future read deadlines after partial Moodle scans and failed refreshes', async () => {
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+    const bus = new DomainEventBus();
+    const pipeline = new IngestionPipeline(repo, bus, new LocalHeuristicStrategy(),
+      new AttachmentParserRegistry(), () => DEFAULT_FILTER_RULE);
+    bridge = new FbExtensionBridgeAdapter(pipeline, repo, () => 'test');
+    const now = Date.now();
+    const deadlineAt = new Date(now + 3600000).toISOString();
+    const item = repo.upsertItem({
+      externalId: 'a', source: 'HCMUS_MOODLE', title: 'Nộp bài', category: 'DEADLINE',
+      deadlineAt, publishedAt: new Date(now).toISOString(), rawContent: '', summary: '',
+      priorityScore: 10, isRead: true, isImportant: true, isPinned: false, campus: 'UNKNOWN',
+      attachmentNames: [], tags: [], summarizedBy: 'LOCAL_HEURISTIC', contentHash: 'test',
+    });
+    let fail = false;
+    const sync = new SyncCoordinator([{
+      source: 'HCMUS_MOODLE', label: 'Trường', isConfigured: () => true,
+      sync: async () => fail ? { items: [], notes: 'Hết phiên', skipReconcile: true } : { items: [] },
+    }], pipeline, repo, bus, bridge, () => 0);
+    const success = (await sync.syncAll()).connectors[0];
+    expect(success.lastSyncedAt).toBeTruthy();
+    fail = true;
+    const failure = (await sync.syncAll()).connectors[0];
+    expect(failure.lastError).toBe('Hết phiên');
+    expect(failure.lastSyncedAt).toBe(success.lastSyncedAt);
+    expect(repo.getItemById(item.id)).toBeDefined();
+    const alerts = upcomingAgenda([
+      { ...item, id: 'late', deadlineAt: new Date(now + 7200000).toISOString() },
+      { ...item, id: 'past', deadlineAt: new Date(now - 1).toISOString() }, item,
+    ], [], now);
+    expect(alerts.map(a => a.key)).toEqual([item.id, 'late']);
+    const reminders: string[] = [];
+    bus.subscribe('URGENT_DEADLINE', e => reminders.push(e.item.id));
+    repo.saveSettings({ ...repo.getSettings(), quietHoursEnabled: true,
+      quietHoursStart: '00:00', quietHoursEnd: '23:59' });
+    sync.checkDeadlines();
+    expect(reminders).toEqual([]);
+    repo.saveSettings({ ...repo.getSettings(), quietHoursEnabled: false });
+    sync.checkDeadlines();
+    sync.checkDeadlines();
+    expect(reminders).toEqual([item.id]);
   });
 
   it('extracts accurate Vietnamese deadline times, time-before-date, and end dates of ranges', () => {

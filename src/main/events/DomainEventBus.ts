@@ -1,6 +1,8 @@
 import type { SyncStatusOverview, UnifiedAcademicItem } from '../../shared/types';
 
 export type DomainEvents = {
+  PORTAL_UPDATED: { changes: string[] };
+  SYNC_WARNING: { labels: string[] };
   ITEM_INGESTED: { item: UnifiedAcademicItem; isNew: boolean };
   URGENT_DEADLINE: { item: UnifiedAcademicItem; hoursRemaining: number };
   CAMPUS_CONFLICT_DETECTED: {

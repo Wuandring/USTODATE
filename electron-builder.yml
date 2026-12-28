@@ -1,0 +1,61 @@
+appId: vn.edu.hcmus.ustodate
+productName: USTODATE
+copyright: Copyright (c) 2026 USTODATE
+
+directories:
+  output: release
+
+files:
+  - out/**/*
+  - package.json
+
+extraResources:
+  - from: extension
+    to: extension
+    filter:
+      - manifest.json
+      - popup.html
+      - popup.css
+      - icons/**
+      - dist/**
+  - from: vendor/fit-hcmus-mcp
+    to: vendor/fit-hcmus-mcp
+    filter:
+      - dist/**
+      - node_modules/**
+      - package.json
+
+win:
+  icon: resources/icon.ico
+  signExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: USTODATE
+
+mac:
+  icon: resources/icon.png
+  category: public.app-category.education
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - arm64
+        - x64
+
+linux:
+  icon: resources/icon.png
+  category: Education
+  target:
+    - AppImage
+    - deb

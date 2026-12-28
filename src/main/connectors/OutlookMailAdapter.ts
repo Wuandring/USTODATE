@@ -1,3 +1,4 @@
+import { delay, loadPage, readDom, withBackgroundWindow } from './BackgroundWindow';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { basename, extname } from 'node:path';
@@ -15,10 +16,35 @@ export interface OutlookScrapedEmail {
   receivedAt: string;
 }
 
-function isOutlookMailUrl(url: string): boolean {
-  return /outlook\.(office\.com|office365\.com|cloud\.microsoft|live\.com)\/mail/i.test(
-    url,
-  );
+export function isOutlookMailUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return ['https://outlook.office.com', 'https://outlook.office365.com',
+      'https://outlook.cloud.microsoft', 'https://outlook.live.com'].includes(url.origin)
+      && /^\/mail(?:\/|$)/i.test(url.pathname);
+  } catch { return false; }
+}
+
+export function scrollInbox() {
+  let parent = document.querySelector<HTMLElement>('[data-convid], [role="listbox"] [role="option"]')?.parentElement;
+  while (parent) {
+    if (parent.clientHeight && parent.scrollHeight > parent.clientHeight &&
+        /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+      const before = parent.scrollTop;
+      parent.scrollTop += Math.ceil(parent.clientHeight * 0.85);
+      return parent.scrollTop > before;
+    }
+    parent = parent.parentElement;
+  }
+  return false;
+}
+
+export function openOtherInbox() {
+  const other = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]'))
+    .find(tab => /^(other|khác)(?:\s|\(|$)/i.test(tab.textContent?.trim() ?? ''));
+  if (!other || other.getAttribute('aria-selected') === 'true') return false;
+  other.click();
+  return true;
 }
 
 /**
@@ -37,6 +63,8 @@ export class OutlookMailAdapter implements ISourceConnector {
     private readonly getPersistedSession: () => boolean = () => false,
   ) {}
 
+  clearSession(): void { this.sessionActive = false; }
+
   isConfigured(): boolean {
     return this.sessionActive || this.getPersistedSession();
   }
@@ -50,45 +78,49 @@ export class OutlookMailAdapter implements ISourceConnector {
     }
 
     if (!process.versions.electron) {
-      return { items: [] };
+      return { items: [], notes: 'Đồng bộ Outlook cần bản desktop.' };
     }
 
+    const found = new Map<string, RawAcademicItem>();
+    let notes: string | undefined;
     try {
-      const electron = nodeRequire('electron') as typeof import('electron');
-      if (!electron?.BrowserWindow) return { items: [] };
-
-      const hiddenWin = new electron.BrowserWindow({
-        show: false,
-        width: 960,
-        height: 680,
-        webPreferences: {
-          partition: 'persist:hcmus-outlook',
-          contextIsolation: true,
-          nodeIntegration: false,
-        },
+      await withBackgroundWindow('persist:hcmus-outlook', async win => {
+        await loadPage(win, 'https://outlook.office.com/mail/inbox');
+        for (let tab = 0; tab < 2; tab++) {
+          let stale = 0;
+          let loaded = false;
+          for (let step = 0; step < 16; step++) {
+            await delay(750);
+            if (!isOutlookMailUrl(win.webContents.getURL())) throw new Error('AUTH');
+            const rows = await this.scrapeVisibleInbox(win);
+            if (!rows.length && !loaded) continue;
+            loaded = true;
+            const before = found.size;
+            for (const row of rows) {
+              const previous = found.get(row.externalId);
+              if (previous && previous.rawContent.length >= row.bodyText.length) continue;
+              found.set(row.externalId, {
+                source: 'OUTLOOK', externalId: row.externalId, title: row.subject,
+                rawContent: row.bodyText, senderEmail: row.sender, publishedAt: row.receivedAt,
+                sourceUrl: 'https://outlook.office.com/mail/inbox', tags: ['Outlook HCMUS'],
+              });
+            }
+            stale = found.size === before ? stale + 1 : 0;
+            if (stale >= 2) break;
+            if (!await readDom(win, scrollInbox)) {
+              if (stale === 0) continue;
+              break;
+            }
+          }
+          if (!loaded) notes = 'Chưa đọc được một mục trong hộp thư Outlook. Kiểm tra mạng hoặc đăng nhập lại.';
+          if (tab || !await readDom(win, openOtherInbox)) break;
+          await delay(900);
+        }
       });
-
-      try {
-        await hiddenWin.loadURL('https://outlook.office.com/mail/');
-        await new Promise((r) => setTimeout(r, 4000));
-        const scraped = await this.scrapeVisibleInbox(hiddenWin);
-        const items: RawAcademicItem[] = scraped.map((m) => ({
-          externalId: m.externalId,
-          source: 'OUTLOOK',
-          title: m.subject,
-          rawContent: m.bodyText,
-          senderEmail: m.sender,
-          publishedAt: m.receivedAt,
-          sourceUrl: hiddenWin.webContents.getURL() || 'https://outlook.office.com/mail/',
-          tags: ['Outlook HCMUS'],
-        }));
-        return { items };
-      } finally {
-        if (!hiddenWin.isDestroyed()) hiddenWin.destroy();
-      }
     } catch {
-      return { items: [], notes: 'Cần đăng nhập lại phiên Outlook' };
+      notes = 'Chưa tải đủ Outlook. Kiểm tra kết nối hoặc đăng nhập lại.';
     }
+    return { items: [...found.values()], notes };
   }
 
   private async scrapeVisibleInbox(
@@ -99,21 +131,23 @@ export class OutlookMailAdapter implements ISourceConnector {
         (() => {
           const items = [];
           const nodes = document.querySelectorAll('[data-convid], [role="option"][aria-label]');
-          nodes.forEach((el, idx) => {
-            if (idx >= 25) return;
-            const aria = el.getAttribute('aria-label') || el.innerText || '';
+          nodes.forEach(el => {
+            const aria = el.innerText || el.getAttribute('aria-label') || '';
             const lines = aria.split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
-            const sender = lines[0] || '';
+            const sender = el.querySelector('[data-email-address]')?.getAttribute('data-email-address') ||
+              aria.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/i)?.[0] || lines[0] || '';
             const subject = lines[1] || lines[0] || '';
             const preview = lines.slice(2).join(' ');
-            const convId = el.getAttribute('data-convid') || ('owa-' + idx + '-' + subject.slice(0, 24));
+            const stamp = el.querySelector('time[datetime]')?.getAttribute('datetime');
+            const convId = el.getAttribute('data-convid') || el.getAttribute('data-itemid') ||
+              ('owa-' + sender.slice(0, 80) + '-' + subject.slice(0, 160));
             if (subject.length > 3) {
               items.push({
                 externalId: convId,
                 subject,
                 sender,
                 bodyText: preview || aria,
-                receivedAt: new Date().toISOString()
+                receivedAt: stamp && Number.isFinite(Date.parse(stamp)) ? new Date(stamp).toISOString() : new Date().toISOString()
               });
             }
           });
@@ -185,7 +219,7 @@ export class OutlookMailAdapter implements ISourceConnector {
         if (!isOutlookMailUrl(url)) return;
 
         const emails = await this.scrapeVisibleInbox(win);
-        if (emails.length > 0) {
+        if (emails.length > 0 || await readDom(win, () => !!document.querySelector('[role="listbox"],[data-app-section="MailList"]')).catch(() => false)) {
           this.sessionActive = true;
           loggedInMailView = true;
           for (const mail of emails) {
@@ -210,9 +244,14 @@ export class OutlookMailAdapter implements ISourceConnector {
         }
       };
 
-      const timer = setInterval(() => {
-        void scan();
-      }, 3500);
+      let scanning = false;
+      const poll = () => {
+        if (scanning) return;
+        scanning = true;
+        void scan().catch(() => {}).finally(() => { scanning = false; });
+      };
+      poll();
+      const timer = setInterval(poll, 2000);
 
       win.on('closed', () => {
         clearInterval(timer);

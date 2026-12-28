@@ -5,7 +5,35 @@ import type { ConnectorSyncOutput, ISourceConnector } from './ISourceConnector';
 
 function resolveAbsoluteUrl(href: string, baseUrl: string): string {
   if (!href || href.startsWith('http')) return href;
-  return `${baseUrl.replace(/\/$/, '')}/${href.replace(/^\//, '')}`;
+  try { return new URL(href, baseUrl).href; } catch { return ''; }
+}
+
+// The CTSV homepage renders its news client-side. Read the same public list.
+export function parseCtsvNews(json: string): RawAcademicItem[] {
+  let response: unknown;
+  try { response = JSON.parse(json); } catch { return []; }
+  if (!response || typeof response !== 'object' || !('data' in response)
+      || !Array.isArray(response.data)) return [];
+  const items: RawAcademicItem[] = [];
+  for (const post of response.data.slice(0, 30)) {
+    if (typeof post?.title !== 'string' || !post.title.trim()
+        || typeof post.slug !== 'string' || !/^[a-z0-9_-]+$/i.test(post.slug)) continue;
+    const href = 'https://ctsv.hcmus.edu.vn/news/' + post.slug;
+    const $ = cheerio.load(typeof post.content === 'string' ? post.content : '');
+    $('script,style').remove();
+    $('br,p,li,tr').after(' ');
+    const links = $('a[href]').toArray().map(el => $(el).attr('href'))
+      .filter(url => url?.startsWith('https://')).slice(0, 8);
+    const body = $('body').text().replace(/\s+/g, ' ').trim();
+    items.push({
+      externalId: 'ctsv-' + href, source: 'HCMUS_WEB', title: post.title.trim(),
+      rawContent: [body.slice(0, 12000) || post.summary || post.title, ...links].join('\n'),
+      senderEmail: 'congtacsinhvien@hcmus.edu.vn',
+      publishedAt: Number.isFinite(Date.parse(post.createdAt)) ? post.createdAt : new Date().toISOString(),
+      sourceUrl: href, tags: ['CTSV', 'HCMUS Web'],
+    });
+  }
+  return items;
 }
 
 export function parseCtsvAnnouncementsHtml(
@@ -75,7 +103,7 @@ export function parseHcmusMainNewsHtml(
   const items: RawAcademicItem[] = [];
   const seen = new Set<string>();
 
-  $('article, .post, .news-item, .entry-title a, h2 a, h3 a').each((idx, el) => {
+  $('article, .post, .news-item, .entry-title a, h2 a, h3 a, h4 a.vc_gitem-link, h6 a.vc_gitem-link').each((idx, el) => {
     const node = $(el);
     const linkEl = node.is('a') ? node : node.find('a').first();
     const title = linkEl.text().trim();
@@ -115,7 +143,7 @@ export function parseFitNewsHtml(
   const seen = new Set<string>();
 
   $(
-    'article, .news-list-item, .post-item, .article-item, .dnnPrimaryTitle, h3 a, h4 a',
+    'article, .news-list-item, .post-item, .article-item, .dnnPrimaryTitle, h3 a, h4 a, a[href*="tabid=292"], a[href*="tabid=36&"]',
   ).each((_idx, el) => {
     const node = $(el);
     const linkEl = node.is('a') ? node : node.find('a').first();
@@ -133,7 +161,7 @@ export function parseFitNewsHtml(
 
     items.push({
       externalId: `fitweb-${href}`,
-      source: 'HCMUS_WEB',
+      source: 'FIT_WEB',
       title,
       rawContent: snippet || title,
       senderEmail: 'fit@fit.hcmus.edu.vn',
@@ -160,7 +188,30 @@ export class HcmusWebFeedAdapter implements ISourceConnector {
     return true; // Public official HCMUS web announcements require no credentials
   }
 
-  private async fetchHtmlSafe(url: string): Promise<string | null> {
+  fitConnector(enabled: () => boolean): ISourceConnector {
+    return {
+      source: 'FIT_WEB',
+      label: 'Trang tin FIT',
+      isConfigured: enabled,
+      sync: async () => {
+        const items = await this.fitNews();
+        return items.length ? { items } : { items, notes: 'Chưa đọc được trang tin FIT. Moodle Khoa vẫn được kiểm tra riêng.' };
+      },
+    };
+  }
+
+  private async fitNews(): Promise<RawAcademicItem[]> {
+    for (const url of ['https://www.fit.hcmus.edu.vn/vn/Default.aspx?tabid=36',
+      'https://www.fit.hcmus.edu.vn/']) {
+      const html = await this.fetchTextSafe(url);
+      if (!html) continue;
+      const items = parseFitNewsHtml(html, url);
+      if (items.length) return items;
+    }
+    return [];
+  }
+
+  private async fetchTextSafe(url: string): Promise<string | null> {
     try {
       const res = await this.fetchImpl(url, {
         signal: AbortSignal.timeout(10_000),
@@ -176,26 +227,27 @@ export class HcmusWebFeedAdapter implements ISourceConnector {
   }
 
   async sync(): Promise<ConnectorSyncOutput> {
-    const items: RawAcademicItem[] = [];
-
-    const [ctsvHtml, hcmusHtml, fitHtml] = await Promise.all([
-      this.fetchHtmlSafe('https://ctsv.hcmus.edu.vn/'),
-      this.fetchHtmlSafe('https://hcmus.edu.vn/'),
-      this.includeFitNews()
-        ? this.fetchHtmlSafe('https://www.fit.hcmus.edu.vn/vn/Default.aspx?tabid=36')
-        : Promise.resolve(null),
+    const includeFit = this.includeFitNews();
+    const [ctsvJson, hcmusHtml, fit] = await Promise.all([
+      this.fetchTextSafe('https://ctsv.hcmus.edu.vn/api/news/latest'),
+      this.fetchTextSafe('https://hcmus.edu.vn/'),
+      includeFit ? this.fitNews() : Promise.resolve([]),
     ]);
 
-    if (ctsvHtml) {
-      items.push(...parseCtsvAnnouncementsHtml(ctsvHtml));
+    const ctsv = parseCtsvNews(ctsvJson ?? '');
+    if (!ctsv.length) {
+      const html = await this.fetchTextSafe('https://ctsv.hcmus.edu.vn/');
+      if (html) ctsv.push(...parseCtsvAnnouncementsHtml(html));
     }
-    if (hcmusHtml) {
-      items.push(...parseHcmusMainNewsHtml(hcmusHtml));
-    }
-    if (fitHtml) {
-      items.push(...parseFitNewsHtml(fitHtml));
-    }
-
-    return { items };
+    const school = hcmusHtml ? parseHcmusMainNewsHtml(hcmusHtml) : [];
+    const items = [...ctsv, ...school, ...fit];
+    const missing = [
+      !ctsv.length && 'CTSV',
+      !school.length && 'HCMUS',
+      includeFit && !fit.length && 'FIT',
+    ].filter(Boolean);
+    return missing.length
+      ? { items, notes: 'Chưa đọc được tin từ ' + missing.join(', ') + '. Thử Làm mới.' }
+      : { items };
   }
 }

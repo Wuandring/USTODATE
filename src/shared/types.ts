@@ -1,6 +1,7 @@
 export type SourceType =
   | 'HCMUS_MOODLE'
   | 'FIT_MOODLE'
+  | 'FIT_WEB'
   | 'HCMUS_PORTAL'
   | 'OUTLOOK'
   | 'HCMUS_WEB'
@@ -259,6 +260,9 @@ export interface AppSettings {
   fitMoodleSessionConnected?: boolean;
   outlookSessionConnected?: boolean;
   portalSessionConnected?: boolean;
+  facebookSessionConnected?: boolean;
+  facebookGroupUrls?: string[];
+  fitNewsEnabled?: boolean;
   useCustomCursor?: boolean;
   extensionPairToken: string;
   customFilterRule: FilterRuleNode;

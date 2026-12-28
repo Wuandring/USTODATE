@@ -150,6 +150,15 @@ export class SummarizeClassifyHandler extends BasePipelineHandler {
     const spec = buildSpecificationFromRule(this.getFilterRule());
     const matchesUserFilter = spec.isSatisfiedBy(candidate);
 
+    // A synthetic school sender alone should not trigger a toast for every campus story.
+    if (candidate.source === 'HCMUS_WEB' && !candidate.deadlineAt && !candidate.registrationUrl
+        && !spec.isSatisfiedBy({ ...candidate, senderEmail: undefined })
+        && !/thông báo|học bổng|tốt nghiệp|tuyển sinh|đăng ký|học phí|rèn luyện/i.test(candidate.title)) {
+      result.isImportant = false;
+      result.priorityScore = Math.min(40, result.priorityScore);
+      return ctx;
+    }
+
     if (!result.isImportant && !matchesUserFilter) {
       ctx.shouldStop = true;
       ctx.stopReason = 'FILTERED_OUT';
@@ -194,9 +203,7 @@ export class PersistAndNotifyHandler extends BasePipelineHandler {
   protected async process(ctx: PipelineContext): Promise<PipelineContext> {
     if (!ctx.summarization) return ctx;
     const s = ctx.summarization;
-    const existedBefore = Boolean(
-      this.repo.getItemBySourceExternalId(ctx.raw.source, ctx.raw.externalId),
-    );
+    const previous = this.repo.getItemBySourceExternalId(ctx.raw.source, ctx.raw.externalId);
 
     const combinedRaw = ctx.extractedAttachmentText
       ? `${ctx.raw.rawContent}\n\n--- Nội dung file đính kèm ---\n${ctx.extractedAttachmentText}`
@@ -231,6 +238,16 @@ export class PersistAndNotifyHandler extends BasePipelineHandler {
       isDemo: this.isDemoModeItem,
     });
 
+    const changedDates = previous && (
+      (saved.deadlineAt && Date.parse(saved.deadlineAt) !== Date.parse(previous.deadlineAt ?? '')) ||
+      (saved.eventStartAt && Date.parse(saved.eventStartAt) !== Date.parse(previous.eventStartAt ?? ''))
+    );
+    const importantUpdate = Boolean(previous && saved.isImportant &&
+      (changedDates || saved.title !== previous.title || saved.locationText !== previous.locationText));
+    if (importantUpdate && saved.isRead) {
+      this.repo.markItemRead(saved.id, false);
+      saved.isRead = false;
+    }
     ctx.persistedItem = saved;
 
     // Auto-extract sudden room changes, cancellations, or makeup classes
@@ -246,19 +263,7 @@ export class PersistAndNotifyHandler extends BasePipelineHandler {
       });
     }
 
-    this.eventBus.emit('ITEM_INGESTED', { item: saved, isNew: !existedBefore });
-
-    // Check urgent deadline within 24h
-    if (saved.deadlineAt) {
-      const hoursRemaining =
-        (new Date(saved.deadlineAt).getTime() - Date.now()) / 3_600_000;
-      if (hoursRemaining > 0 && hoursRemaining <= 24) {
-        this.eventBus.emit('URGENT_DEADLINE', {
-          item: saved,
-          hoursRemaining: Math.round(hoursRemaining),
-        });
-      }
-    }
+    this.eventBus.emit('ITEM_INGESTED', { item: saved, isNew: !previous || importantUpdate });
 
     // Check same-day CS1 <-> CS2 conflict
     const targetIso = saved.deadlineAt ?? saved.eventStartAt;

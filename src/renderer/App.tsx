@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { todayVietnamDateKey, toVietnamDateKey } from '../shared/date-utils';
+import { upcomingAgenda } from './lib/upcoming';
+import { formatVietnamDateTimeShort, todayVietnamDateKey, toVietnamDateKey } from '../shared/date-utils';
 import type { SecretUpdatePayload } from '../shared/preload-api';
 import type {
   AppSettings,
@@ -61,18 +62,24 @@ export const App: React.FC = () => {
   const [toastBanner, setToastBanner] = useState<string>('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
 
+  const [agendaItems, setAgendaItems] = useState<UnifiedAcademicItem[]>([]);
+  const [now, setNow] = useState(Date.now);
+  const [expanded, setExpanded] = useState(false);
   const refreshAll = useCallback(async () => {
-    const [cal, feed, cls, ex, tr, st, sync] = await Promise.all([
+    const [cal, feed, cls, ex, tr, st, sync, agenda] = await Promise.all([
       bridge.getMonthCalendar(year, month1Based),
-      bridge.getFeedItems({ limit: 150 }),
+      bridge.getFeedItems({ limit: 150, includeUnread: true }),
       bridge.getWeeklySchedule(),
       bridge.getExamSchedules(),
       bridge.getTranscript(),
       bridge.getSettings(),
       bridge.getSyncStatus(),
+      bridge.getFeedItems({ upcoming: true }),
     ]);
     setCells(cal);
     setFeedItems(feed);
+    setAgendaItems(agenda);
+    setNow(Date.now());
     setClasses(cls);
     setExams(ex);
     setTranscript(tr);
@@ -85,12 +92,23 @@ export const App: React.FC = () => {
   }, [refreshAll]);
 
   useEffect(() => {
+    let pending: number | undefined;
+    const clock = window.setInterval(() => setNow(Date.now()), 60000);
     const unsubs = [
       bridge.onQuickSearchRequested(() => setSearchOpen(true)),
-      bridge.onDomainUpdated(() => void refreshAll()),
-      bridge.onSyncStatusChanged((status) => setSyncStatus(status)),
+      bridge.onDomainUpdated(() => {
+        if (pending !== undefined) return;
+        pending = window.setTimeout(() => {
+          pending = undefined;
+          void refreshAll();
+        }, 300);
+      }),
+      bridge.onSyncStatusChanged((status) => {
+        setSyncStatus(status);
+        if (!status.isSyncing) void refreshAll();
+      }),
       bridge.onFocusItemRequested(async (itemId) => {
-        const list = await bridge.getFeedItems({ limit: 200 });
+        const list = await bridge.getFeedItems({ id: itemId });
         const found = list.find((i) => i.id === itemId);
         if (found) {
           const dt = toVietnamDateKey(
@@ -119,6 +137,8 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', keyHandler);
     return () => {
+      window.clearTimeout(pending);
+      window.clearInterval(clock);
       unsubs.forEach((u) => u());
       window.removeEventListener('keydown', keyHandler);
     };
@@ -142,24 +162,16 @@ export const App: React.FC = () => {
     );
   }, [cells, selectedDate]);
 
-  const upcomingAlerts = useMemo(() => {
-    const nowMs = Date.now();
-    return feedItems.filter((it) => {
-      if (it.isRead) return false;
-      const target = it.deadlineAt ?? it.eventStartAt;
-      if (!target) return false;
-      const diffHours = (new Date(target).getTime() - nowMs) / 3_600_000;
-      if (diffHours < -6) return false;
-      if (it.category === 'HOC_PHI' && diffHours <= 14 * 24) return true;
-      return diffHours <= 72;
-    });
-  }, [feedItems]);
+  const upcomingAlerts = useMemo(
+    () => upcomingAgenda(agendaItems, exams, now), [agendaItems, exams, now],
+  );
 
   const jumpToDate = (dateStr: string) => {
     const [y, m] = dateStr.split('-').map(Number);
     if (y && m) {
       setYear(y);
       setMonth1Based(m);
+      setCalendarFilter('ALL');
       setSelectedDate(dateStr);
       setActiveTab('CALENDAR');
     }
@@ -189,11 +201,14 @@ export const App: React.FC = () => {
   const isFirstRunEmpty =
     Boolean(settings) &&
     !settings?.useDemoData &&
-    feedItems.length === 0 &&
+    feedItems.every(i => i.source === 'HCMUS_WEB' || i.source === 'FIT_WEB') &&
+    !syncStatus?.connectors.some(c => c.connected && c.source !== 'HCMUS_WEB' && c.source !== 'FIT_WEB') &&
     classes.length === 0 &&
     exams.length === 0;
   const connectedChannelsCount =
-    syncStatus?.connectors.filter((c) => c.connected).length ?? 0;
+    syncStatus?.connectors.filter((c) => c.connected && !c.lastError && c.lastSyncedAt).length ?? 0;
+  const noPersonalSources = settings && !settings.useDemoData && syncStatus &&
+    !syncStatus.connectors.some(c => c.connected && c.source !== 'HCMUS_WEB' && c.source !== 'FIT_WEB');
   const erroredChannelsCount =
     syncStatus?.connectors.filter((c) => c.connected && Boolean(c.lastError))
       .length ?? 0;
@@ -202,7 +217,7 @@ export const App: React.FC = () => {
     <div
       data-theme={themeMode}
       data-cursor={useCustomCursor ? 'sail' : 'system'}
-      className="indie-desk-backdrop p-3 md:p-5"
+      className="indie-desk-backdrop p-3 xl:p-5"
       onDragOver={(e) => {
         e.preventDefault();
         setIsDraggingFile(true);
@@ -250,11 +265,11 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex-1 min-w-[220px] max-w-sm px-3 py-1.5 flex items-center justify-between gap-2 text-[13px] rounded-[5px] border-[1.5px] border-[var(--border-panel)] bg-[var(--paper-soft)] text-[var(--ink-muted)] hover:bg-[var(--paper-hover)] cursor-pointer transition-colors"
+            className="flex-1 min-w-[140px] max-w-sm px-3 py-1.5 flex items-center justify-between gap-2 text-[13px] rounded-[5px] border-[1.5px] border-[var(--border-panel)] bg-[var(--paper-soft)] text-[var(--ink-muted)] hover:bg-[var(--paper-hover)] cursor-pointer transition-colors"
           >
             <span className="inline-flex items-center gap-2 truncate">
               <PixelSearchIcon size={14} />
-              <span>Tìm môn học, thầy cô, đrl...</span>
+              <span className="hidden lg:inline">Tìm môn học, thầy cô, ĐRL...</span><span className="lg:hidden">Tìm</span>
             </span>
             <kbd className="font-mono-px text-[11px] font-semibold px-1.5 py-0.5 rounded-[3px] border border-[var(--line-subtle)] bg-[var(--paper-cream)] text-[var(--ink-outline)]">
               Ctrl+K
@@ -269,7 +284,7 @@ export const App: React.FC = () => {
                 title={
                   erroredChannelsCount > 0
                     ? `${erroredChannelsCount} kênh đang lỗi — bấm để kiểm tra`
-                    : `${connectedChannelsCount} kênh đang hoạt động — bấm để xem Cài đặt`
+                    : `${connectedChannelsCount} kênh có lần cập nhật thành công · Xem Cài đặt`
                 }
                 aria-label="Trạng thái kết nối kênh"
                 className="w-7 h-7 rounded-[4px] border border-[var(--line-subtle)] bg-[var(--paper-soft)] flex items-center justify-center cursor-pointer"
@@ -303,6 +318,7 @@ export const App: React.FC = () => {
                   setSyncStatus(st);
                   await refreshAll();
                 }}
+                disabled={syncStatus?.isSyncing}
                 className={`px-segment-btn ${syncStatus?.isSyncing ? 'px-sync-pulse' : ''}`}
               >
                 {syncStatus?.isSyncing ? 'Đang cập nhật...' : 'Làm mới'}
@@ -320,55 +336,41 @@ export const App: React.FC = () => {
           </div>
         </header>
 
-        {/* Demo Indicator & Urgent Tuition / Deadline Reminder */}
-        {(settings?.useDemoData || upcomingAlerts.length > 0) && (
-          <div className="px-banner-slide flex flex-wrap items-center justify-between gap-2 px-1 text-[13px]">
-            {upcomingAlerts.length > 0 ? (
-              <div
-                className="flex-1 min-w-[280px] px-3 py-1.5 rounded-[4px] border border-[var(--conflict-border)] flex flex-wrap items-center justify-between gap-2"
-                style={{ backgroundColor: 'var(--hl-urgent-bg)' }}
-              >
-                <span className="font-semibold">
-                  Sắp tới hạn: {upcomingAlerts[0].title}
-                  {upcomingAlerts.length > 1 && (
-                    <span className="font-normal text-[var(--ink-muted)] ml-1.5">
-                      (+{upcomingAlerts.length - 1} mục khác)
-                    </span>
-                  )}
-                </span>
-                <div className="flex items-center gap-3 text-[12.5px]">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      jumpToDate(
-                        toVietnamDateKey(
-                          upcomingAlerts[0].deadlineAt ??
-                            upcomingAlerts[0].eventStartAt ??
-                            upcomingAlerts[0].publishedAt,
-                        ),
-                      )
-                    }
-                    className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
-                  >
-                    Xem trên lịch
-                  </button>
-                  {upcomingAlerts[0].registrationUrl && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void bridge.openExternalUrl(upcomingAlerts[0].registrationUrl!)
-                      }
-                      className="font-semibold underline cursor-pointer bg-transparent border-0 p-0 text-[var(--ink-outline)]"
-                    >
-                      Mở cổng / biểu mẫu
+        {noPersonalSources && activeTab === 'CALENDAR' && (
+          <button type="button" onClick={() => setActiveTab('SETTINGS')}
+            className="text-left text-[13px] font-semibold underline cursor-pointer">
+            Chưa kết nối nguồn cá nhân · Thiết lập Moodle, Outlook, Portal hoặc nhóm Facebook
+          </button>
+        )}
+        {erroredChannelsCount > 0 && (
+          <button type="button" onClick={() => setActiveTab('SETTINGS')}
+            className="text-left text-[13px] font-semibold text-[var(--conflict-fg)] underline cursor-pointer">
+            Chưa cập nhật đủ · {syncStatus?.connectors.filter(c => c.connected && c.lastError).map(c => c.label).join(', ')} · Xem trong Cài đặt
+          </button>
+        )}
+        {(settings?.useDemoData || (activeTab === 'CALENDAR' && upcomingAlerts.length > 0)) && (
+          <div className="flex flex-wrap items-start gap-2 text-[13px]">
+            {activeTab === 'CALENDAR' && upcomingAlerts.length > 0 && (
+              <section aria-label="Sắp tới hạn" className="flex-1 min-w-0 px-3 py-2 rounded-[4px] border border-[var(--conflict-border)] bg-[var(--hl-urgent-bg)]">
+                {upcomingAlerts.slice(0, expanded ? undefined : 1).map((entry, index) => (
+                  <div key={entry.key} className="flex items-center gap-3 py-1">
+                    <button type="button" onClick={() => jumpToDate(toVietnamDateKey(entry.at))}
+                      className="flex flex-1 items-center gap-3 min-w-0 text-left cursor-pointer hover:underline">
+                      <time dateTime={entry.at} className="font-mono-px font-bold shrink-0">{formatVietnamDateTimeShort(entry.at)}</time>
+                      <span className="font-semibold break-words min-w-0">{entry.title}</span>
                     </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div />
+                    {entry.url && <button type="button" className="underline cursor-pointer"
+                      onClick={() => void bridge.openExternalUrl(entry.url!)}>Mở biểu mẫu</button>}
+                    {index === 0 && upcomingAlerts.length > 1 && (
+                      <button type="button" className="underline cursor-pointer" aria-expanded={expanded}
+                        onClick={() => setExpanded(!expanded)}>
+                        {expanded ? 'Thu gọn' : 'Xem thêm ' + (upcomingAlerts.length - 1) + ' mục'}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </section>
             )}
-
             {settings?.useDemoData && (
               <div
                 className="px-3 py-1.5 rounded-[4px] border border-[var(--line-subtle)] flex items-center gap-3 text-[12.5px]"
@@ -413,8 +415,8 @@ export const App: React.FC = () => {
         {/* Main Pixel Desk Mat */}
         <main key={activeTab} className="px-desk-surface px-animate-in p-3.5 md:p-4">
           {activeTab === 'CALENDAR' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-              <div className="lg:col-span-7">
+            <div className="grid grid-cols-1 min-[900px]:grid-cols-12 gap-4 items-start">
+              <div className="min-[900px]:col-span-7">
                 <LocketDeskCalendar
                   year={year}
                   month1Based={month1Based}
@@ -443,10 +445,9 @@ export const App: React.FC = () => {
                 />
               </div>
 
-              <div className="lg:col-span-5">
+              <div className="min-[900px]:col-span-5">
                 <DayCardStack
                   dayCell={selectedDayCell}
-                  upcomingFocusItems={upcomingAlerts}
                   isFirstRunEmpty={isFirstRunEmpty}
                   onOpenSettings={() => setActiveTab('SETTINGS')}
                   onEnableDemo={async () => {
@@ -498,7 +499,6 @@ export const App: React.FC = () => {
                     await bridge.deleteScheduleOverride(id);
                     await refreshAll();
                   }}
-                  onJumpToDate={jumpToDate}
                 />
               </div>
             </div>
@@ -538,7 +538,8 @@ export const App: React.FC = () => {
               exams={exams}
               transcript={transcript}
               onSyncPortal={async () => {
-                await bridge.openInteractiveAuth('PORTAL');
+                if (settings?.portalSessionConnected) await bridge.triggerSyncAll();
+                else await bridge.openInteractiveAuth('PORTAL');
                 await refreshAll();
               }}
               onAddClass={async (cls) => {

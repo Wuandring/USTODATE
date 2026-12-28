@@ -50,7 +50,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
   const [selectedCat, setSelectedCat] = useState<ItemCategory | 'ALL'>('ALL');
   const [selectedCampus, setSelectedCampus] = useState<CampusCode | 'ALL'>('ALL');
   const [selectedSource, setSelectedSource] = useState<SourceType | 'ALL'>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNREAD' | 'PINNED'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'UNREAD' | 'IMPORTANT' | 'PINNED'>('ALL');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -68,6 +68,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
     [items],
   );
 
+  const [visibleCount, setVisibleCount] = useState(60);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((it) => {
@@ -75,6 +76,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
       if (selectedCampus !== 'ALL' && it.campus !== selectedCampus) return false;
       if (selectedSource !== 'ALL' && it.source !== selectedSource) return false;
       if (statusFilter === 'UNREAD' && it.isRead) return false;
+      if (statusFilter === 'IMPORTANT' && (!it.isImportant || it.isRead)) return false;
       if (statusFilter === 'PINNED' && !it.isPinned) return false;
       if (q) {
         const hay = `${it.title} ${it.summary} ${it.courseCode ?? ''}`.toLowerCase();
@@ -238,6 +240,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
               <option value="OUTLOOK">Mail trường</option>
               <option value="FB_GROUP">Group FB</option>
               <option value="HCMUS_WEB">Web trường</option>
+              <option value="FIT_WEB">Trang tin FIT</option>
               <option value="MANUAL">Tự thêm</option>
             </select>
 
@@ -245,11 +248,12 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
               aria-label="Lọc theo trạng thái"
               value={statusFilter}
               onChange={(e) =>
-                setStatusFilter(e.target.value as 'ALL' | 'UNREAD' | 'PINNED')
+                setStatusFilter(e.target.value as 'ALL' | 'UNREAD' | 'IMPORTANT' | 'PINNED')
               }
               className="px-input text-[13px] font-semibold py-1.5"
             >
               <option value="ALL">Tất cả tin</option>
+              <option value="IMPORTANT">Quan trọng chưa xem</option>
               <option value="UNREAD">Chưa xem</option>
               <option value="PINNED">Đã ghim</option>
             </select>
@@ -280,7 +284,7 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-          {filtered.map((item) => {
+          {filtered.slice(0, visibleCount).map((item) => {
             const targetDate = toVietnamDateKey(
               item.deadlineAt ?? item.eventStartAt ?? item.publishedAt,
             );
@@ -400,6 +404,11 @@ export const FeedBoardView: React.FC<FeedBoardViewProps> = ({
             );
           })}
         </div>
+      )}
+      {filtered.length > visibleCount && (
+        <button type="button" className="px-btn self-center" onClick={() => setVisibleCount(count => count + 60)}>
+          Xem thêm tin ({filtered.length - visibleCount} còn lại)
+        </button>
       )}
     </section>
   );

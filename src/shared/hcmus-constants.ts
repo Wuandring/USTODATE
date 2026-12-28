@@ -105,6 +105,7 @@ export const SOURCE_LABELS_VI: Record<SourceType, string> = {
   FIT_MOODLE: 'Moodle Khoa CNTT',
   HCMUS_PORTAL: 'Portal',
   HCMUS_WEB: 'Web trường',
+  FIT_WEB: 'Trang tin FIT',
   FB_GROUP: 'Group FB',
   MANUAL: 'Tự thêm',
 };
