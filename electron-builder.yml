@@ -54,6 +54,7 @@ mac:
         - x64
 
 linux:
+  maintainer: USTODATE <263849737+Wuandring@users.noreply.github.com>
   icon: resources/icon.png
   category: Education
   target:
