@@ -36,11 +36,20 @@ describe('FbExtensionBridgeAdapter HTTP Integration', () => {
     const port = await bridge.start(0); // ephemeral localhost port
 
     // 1. Health endpoint
-    const healthRes = await fetch(`http://127.0.0.1:${port}/api/health`);
+    const url = `http://127.0.0.1:${port}/api/health`;
+    for (const headers of [undefined, { 'X-USTODATE-Token': 'wrong' }]) {
+      const rejected = await fetch(url, { headers });
+      expect(rejected.status).toBe(401);
+      expect(await rejected.json()).not.toHaveProperty('pinnedFbGroups');
+      expect(bridge.wasConnectedRecently()).toBe(false);
+    }
+    const healthRes = await fetch(url, { headers: { 'X-USTODATE-Token': token } });
     expect(healthRes.status).toBe(200);
     const healthJson = (await healthRes.json()) as { ok: boolean; app: string };
     expect(healthJson.ok).toBe(true);
     expect(healthJson.app).toBe('USTODATE');
+    expect(healthJson).not.toHaveProperty('pinnedFbGroups');
+    expect(bridge.wasConnectedRecently()).toBe(true);
 
     // 2. Unauthorized POST must return 401
     const unauthRes = await fetch(`http://127.0.0.1:${port}/api/ingest/fb-post`, {

@@ -156,7 +156,7 @@ function createBrowserFallbackBridge(): UstodateBridgeApi {
     generalMoodleUrl: 'https://courses.hcmus.edu.vn',
     enableFitMoodle: false,
     useCustomCursor: true,
-    extensionPairToken: `ustodate-local-${EXTENSION_BRIDGE_PORT}`,
+    extensionPairToken: crypto.randomUUID(),
     customFilterRule: {
       type: 'OR',
       children: [

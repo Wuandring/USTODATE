@@ -7,6 +7,16 @@ release/
 *.db-shm
 .env
 .env.*
+vault.enc.json
+*.sqlite
+*.sqlite3
+*.key
+*.pem
+*.p12
+*.pfx
+*.ics
+*.bundle
+*.log
 vendor/fit-hcmus-mcp/node_modules/
 vendor/fit-hcmus-mcp/dist/
 extension/dist/

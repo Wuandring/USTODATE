@@ -18,7 +18,8 @@ function checkConnection(): void {
       lamp.textContent = 'Đã kết nối';
       lamp.className = 'lamp online';
     } else {
-      lamp.textContent = 'App chưa bật';
+      lamp.textContent = res?.error === 'PAIR_REQUIRED' ? 'Cần mã ghép nối'
+        : res?.error === 'INVALID_PAIR_TOKEN' ? 'Sai mã ghép nối' : 'App chưa bật';
       lamp.className = 'lamp offline';
     }
   });
@@ -26,7 +27,7 @@ function checkConnection(): void {
 
 chrome.storage.local.get(['token', 'pinnedGroups', 'syncedCount'], (res) => {
   tokenInput.value =
-    typeof res.token === 'string' && res.token ? res.token : 'ustodate-local-47821';
+    typeof res.token === 'string' && !res.token.startsWith('ustodate-local-') ? res.token : '';
   const groups = Array.isArray(res.pinnedGroups)
     ? res.pinnedGroups
     : DEFAULT_GROUPS;
@@ -38,7 +39,7 @@ chrome.storage.local.get(['token', 'pinnedGroups', 'syncedCount'], (res) => {
 });
 
 saveBtn.addEventListener('click', () => {
-  const token = tokenInput.value.trim() || 'ustodate-local-47821';
+  const token = tokenInput.value.trim();
   const pinnedGroups = groupsInput.value
     .split('\n')
     .map((s) => s.trim())

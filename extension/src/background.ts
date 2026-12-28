@@ -1,4 +1,3 @@
-const DEFAULT_TOKEN = 'ustodate-local-47821';
 const DEFAULT_GROUPS = [
   'Phòng Công tác Sinh viên ĐH KHTN',
   'Đoàn Thanh niên - Hội Sinh viên ĐH KHTN',
@@ -21,7 +20,7 @@ async function getConfig(): Promise<{ token: string; pinnedGroups: string[] }> {
   return new Promise((resolve) => {
     chrome.storage.local.get(['token', 'pinnedGroups'], (res) => {
       resolve({
-        token: typeof res.token === 'string' && res.token ? res.token : DEFAULT_TOKEN,
+        token: typeof res.token === 'string' ? res.token.trim() : '',
         pinnedGroups: Array.isArray(res.pinnedGroups)
           ? res.pinnedGroups
           : DEFAULT_GROUPS,
@@ -44,11 +43,17 @@ chrome.runtime.onMessage.addListener(
     (async () => {
       try {
         const cfg = await getConfig();
+        if (!cfg.token || cfg.token.startsWith('ustodate-local-')) {
+          sendResponse({ ok: false, error: 'PAIR_REQUIRED' });
+          return;
+        }
 
         if (message.type === 'PING_APP') {
-          const res = await fetch(`${BRIDGE_BASE}/api/health`);
+          const res = await fetch(`${BRIDGE_BASE}/api/health`, {
+            headers: { 'X-USTODATE-Token': cfg.token },
+          });
           const data = await res.json();
-          sendResponse({ ok: res.ok, data });
+          sendResponse({ ok: res.ok && data.app === 'USTODATE', error: data.error });
           return;
         }
 

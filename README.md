@@ -44,6 +44,8 @@
 
 Mở **Cài đặt**, bấm vào từng dòng để xem hướng dẫn và thao tác. Mở dòng khác sẽ thu gọn dòng hiện tại. Trong **Nguồn tin**, dấu ✓ cho biết đã có lần đồng bộ thành công và lần kiểm tra gần nhất không báo lỗi. Nếu thấy **Cần kiểm tra**, mở dòng đó để đọc lỗi và xem lần thành công gần nhất. Các mục trong **Tùy chỉnh** đều không bắt buộc.
 
+Mỗi bản cài đặt có mã ghép nối riêng. Nếu đã dùng bản thử nghiệm, hãy cập nhật cả app lẫn tiện ích và chép lại mã từ **Cài đặt → Tiện ích Chrome/Edge**. Giữ kín mã này và các đường dẫn lịch cá nhân.
+
 1. **Moodle (`courses.hcmus.edu.vn` & tùy chọn Moodle Khoa):** Bấm **Đăng nhập Moodle Trường** (không cần token) hoặc dán link Xuất lịch `.ics` trong mục *Nâng cao*. Sinh viên khoa có Moodle riêng (như CNTT) tích thêm *Dùng thêm Moodle riêng của Khoa*.
 2. **Outlook (`@student.hcmus.edu.vn`):** Bấm **Đăng nhập Outlook**, hoàn tất xác thực 2 bước Microsoft và chờ hộp thư tải xong vài giây.
 3. **Portal Sinh viên** Bấm **Đăng nhập Portal** và đợi app nhận ra menu học vụ. Đóng cửa sổ để app tự tìm các trang thời khóa biểu, lịch thi, bảng điểm và học phí.

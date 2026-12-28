@@ -127,26 +127,18 @@ export class FbExtensionBridgeAdapter {
           `http://${EXTENSION_BRIDGE_HOST}:${this.actualPort}`,
         );
 
-        if (req.method === 'GET' && url.pathname === '/api/health') {
-          this.lastPingAt = Date.now();
-          const settings = this.repo.getSettings();
-          sendJson(res, 200, {
-            ok: true,
-            app: 'USTODATE',
-            pinnedFbGroups: settings.pinnedFbGroups,
-            ingestedCount: this.ingestedCount,
-          });
-          return;
-        }
-
-        // Token check for mutating endpoints
         const token = req.headers['x-ustodate-token'];
-        if (typeof token !== 'string' || token !== this.getToken()) {
+        if (typeof token !== 'string' || !token || token !== this.getToken()) {
           sendJson(res, 401, { ok: false, error: 'INVALID_PAIR_TOKEN' });
           return;
         }
 
         this.lastPingAt = Date.now();
+
+        if (req.method === 'GET' && url.pathname === '/api/health') {
+          sendJson(res, 200, { ok: true, app: 'USTODATE' });
+          return;
+        }
 
         if (req.method === 'POST' && url.pathname === '/api/ingest/fb-post') {
           const rawBody = await readJsonBody(req);

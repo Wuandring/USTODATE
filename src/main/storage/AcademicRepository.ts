@@ -3,7 +3,6 @@ import {
   DEFAULT_OFFICIAL_SENDERS,
   DEFAULT_PINNED_FB_GROUPS,
   DEFAULT_TRUSTED_FB_AUTHORS,
-  EXTENSION_BRIDGE_PORT,
   HCMUS_PERIOD_SCHEDULE,
 } from '../../shared/hcmus-constants';
 import {
@@ -1380,12 +1379,13 @@ export class AcademicRepository {
       generalMoodleUrl: 'https://courses.hcmus.edu.vn',
       enableFitMoodle: false,
       useCustomCursor: true,
-      extensionPairToken: 'ustodate-local-' + EXTENSION_BRIDGE_PORT,
+      extensionPairToken: '',
       customFilterRule: DEFAULT_FILTER_RULE,
       themeMode: 'MORNING',
     };
 
     if (!row) {
+      defaults.extensionPairToken = randomUUID();
       this.saveSettings(defaults);
       return { ...defaults, ...secretFlags };
     }
@@ -1393,6 +1393,11 @@ export class AcademicRepository {
     const parsed = JSON.parse(String(row.value_json)) as Partial<AppSettings>;
     if (parsed.enableFitMoodle === undefined && (parsed.fitMoodleSessionConnected || parsed.fitMoodleIcsUrl || parsed.hasMoodleToken)) {
       parsed.enableFitMoodle = true;
+    }
+    // Replace shared legacy codes exactly once, including on existing installs.
+    if (!parsed.extensionPairToken?.trim() || parsed.extensionPairToken.startsWith('ustodate-local-')) {
+      parsed.extensionPairToken = randomUUID();
+      this.saveSettings({ ...defaults, ...parsed });
     }
     return {
       ...defaults,

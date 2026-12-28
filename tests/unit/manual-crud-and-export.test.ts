@@ -11,6 +11,20 @@ describe('Manual CRUD, Clean Defaults, and iCalendar Exporter', () => {
     dbManager = null;
   });
 
+  it('generates a unique persistent pairing code and migrates the shared legacy default', () => {
+    dbManager = new DatabaseManager(':memory:');
+    const repo = new AcademicRepository(dbManager);
+    const initial = repo.getSettings();
+    expect(initial.extensionPairToken).toMatch(/^[a-f0-9-]{36}$/);
+    expect(repo.getSettings().extensionPairToken).toBe(initial.extensionPairToken);
+    repo.saveSettings({ ...initial, extensionPairToken: 'ustodate-local-47821', syncIntervalMinutes: 30 });
+    const migrated = repo.getSettings();
+    expect(migrated.extensionPairToken).toMatch(/^[a-f0-9-]{36}$/);
+    expect(migrated.extensionPairToken).not.toBe(initial.extensionPairToken);
+    expect(migrated.syncIntervalMinutes).toBe(30);
+    expect(new AcademicRepository(dbManager).getSettings().extensionPairToken).toBe(migrated.extensionPairToken);
+  });
+
   it('defaults real app installs to clean non-demo mode and preserves manual classes/exams/grades across Portal sync', () => {
     dbManager = new DatabaseManager(':memory:');
     const repo = new AcademicRepository(dbManager);
